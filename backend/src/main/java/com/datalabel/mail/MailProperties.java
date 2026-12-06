@@ -35,7 +35,7 @@ public class MailProperties {
     private String passwordFile = "/var/run/labelhive/smtp/password";
     /** The site's everyday name for the message ("Belmont"), optional. */
     private String siteName = "";
-    /** The app's public address (https://labelhive.hitorro.com), for links in the mail. */
+    /** The app's public address (for example https://labelhive.example.com), for links in the mail. */
     private String publicUrl = "";
     /** Who hears when a job's last unit is done; empty: nobody. One plain address. */
     private String notifyTo = "";

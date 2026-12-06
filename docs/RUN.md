@@ -40,8 +40,8 @@ The seeder is idempotent — re-applies are safe.
 
 ## Auth
 
-Deployed: OpenID Connect against the site's login service; see
-[AUTH.md](AUTH.md) (env vars, roles, `GET /api/me`).
+Deployed: OpenID Connect when `OIDC_ISSUER` is set, local accounts when it is
+not; see [AUTH.md](AUTH.md) (env vars, roles, `GET /api/me`).
 
 Local `debug` profile: identity from an `X-User-Id` header (numeric id or
 username). Switch identity in the UI via the header dropdown, or set the

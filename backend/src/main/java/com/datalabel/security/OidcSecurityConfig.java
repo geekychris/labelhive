@@ -1,105 +1,105 @@
 package com.datalabel.security;
 
 import com.datalabel.repository.AppUserRepository;
-import jakarta.servlet.http.HttpServletResponse;
-import org.springframework.beans.factory.annotation.Value;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Conditional;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.context.annotation.Import;
 import org.springframework.context.annotation.Profile;
+import org.springframework.core.env.Environment;
 import org.springframework.http.HttpMethod;
 import org.springframework.http.HttpStatus;
+import org.springframework.security.authentication.dao.DaoAuthenticationProvider;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
-import org.springframework.security.oauth2.client.registration.ClientRegistration;
-import org.springframework.security.oauth2.client.registration.ClientRegistrationRepository;
-import org.springframework.security.oauth2.client.registration.InMemoryClientRegistrationRepository;
-import org.springframework.security.oauth2.core.AuthorizationGrantType;
-import org.springframework.security.oauth2.core.ClientAuthenticationMethod;
-import org.springframework.security.oauth2.core.OAuth2AuthenticationException;
+import org.springframework.security.core.Authentication;
+import org.springframework.security.crypto.password.PasswordEncoder;
+import org.springframework.security.oauth2.client.web.OAuth2AuthorizationRequestRedirectFilter;
+import org.springframework.security.oauth2.core.oidc.user.OidcUser;
 import org.springframework.security.web.SecurityFilterChain;
 import org.springframework.security.web.authentication.HttpStatusEntryPoint;
 import org.springframework.security.web.authentication.LoginUrlAuthenticationEntryPoint;
+import org.springframework.security.web.authentication.SavedRequestAwareAuthenticationSuccessHandler;
+import org.springframework.security.web.authentication.logout.LogoutSuccessHandler;
+import org.springframework.security.web.authentication.logout.SimpleUrlLogoutSuccessHandler;
 import org.springframework.security.web.csrf.CookieCsrfTokenRepository;
 import org.springframework.security.web.csrf.CsrfTokenRequestAttributeHandler;
 import org.springframework.security.web.util.matcher.AntPathRequestMatcher;
 import org.springframework.security.web.util.matcher.OrRequestMatcher;
 import org.springframework.security.web.util.matcher.RequestMatcher;
 
-import java.nio.charset.StandardCharsets;
-import java.util.Map;
 
 /**
- * Sign-in with OpenID Connect against the site's cloud-stack login service
- * (registrationId {@code cloudstack}; authorization code + PKCE). Every profile
- * except {@code debug} uses it, and the app refuses to start without
- * {@code OIDC_ISSUER} and {@code OIDC_CLIENT_SECRET}.
+ * Sign-in for every profile except {@code debug}. Two sources of identity, chosen by the
+ * settings ({@link SignInMode}):
+ * <ul>
+ *   <li><b>OIDC</b> when {@code OIDC_ISSUER} is set: authorization code + PKCE against the
+ *       provider found by discovery ({@link LazyOidcClientRegistrationRepository}).</li>
+ *   <li><b>Local accounts</b> (username and password in {@code app_user}) when it is not, so a
+ *       standalone install can sign in; next to OIDC only with {@code LOCAL_LOGIN_ENABLED=true}.</li>
+ * </ul>
  *
- * <p>The ClientRegistration is built here from the environment rather than by
- * discovery, so the app starts while the provider is briefly unreachable; the
- * issuer is still set so the ID token's {@code iss} is validated.
- *
- * <p>Access: {@code /actuator/health} is open; labelers (and admins) may list jobs
+ * <p>Access: {@code /actuator/health} and {@code /login} are open; labelers (and admins) may list jobs
  * and work tasks; everything else under {@code /api}, and the MCP endpoints, is
- * admin-only. Unauthenticated API/MCP calls get 401, browser navigation is sent
- * to {@code /oauth2/authorization/cloudstack}.
+ * admin-only. Unauthenticated API/MCP calls get 401, browser navigation is sent to {@code /login}.
  */
 @Configuration
 @Profile("!debug")
+@Import({SignInConfig.class, PasswordConfig.class})
 public class OidcSecurityConfig {
 
-    public static final String REGISTRATION_ID = "cloudstack";
+    public static final String REGISTRATION_ID = "oidc";
     public static final String LOGIN_PATH = "/oauth2/authorization/" + REGISTRATION_ID;
+    public static final String FORM_LOGIN_PATH = "/login";
+
+    private static final Logger log = LoggerFactory.getLogger(OidcSecurityConfig.class);
 
     @Bean
-    public ClientRegistrationRepository clientRegistrationRepository(
-            @Value("${datalabel.oidc.issuer:}") String issuer,
-            @Value("${datalabel.oidc.backchannel-url:}") String backchannel,
-            @Value("${datalabel.oidc.client-id:labelhive}") String clientId,
-            @Value("${datalabel.oidc.client-secret:}") String clientSecret) {
-        return new InMemoryClientRegistrationRepository(registration(issuer, backchannel, clientId, clientSecret));
-    }
-
-    static ClientRegistration registration(String issuer, String backchannel, String clientId, String clientSecret) {
-        if (issuer == null || issuer.isBlank()) {
-            throw new IllegalStateException("OIDC_ISSUER is required (e.g. https://auth.hitorro.com). "
-                    + "For local development without the login service run with the `debug` profile.");
+    public SignInMode signInMode(Environment env, OidcProperties oidc) {
+        oidc.validate();
+        SignInMode mode = SignInMode.of(env);
+        if (SignInMode.flagIgnored(env)) {
+            log.warn("LOCAL_LOGIN_ENABLED is ignored: without OIDC_ISSUER this instance is standalone "
+                    + "and always signs in with local accounts.");
         }
-        if (clientSecret == null || clientSecret.isBlank()) {
-            throw new IllegalStateException("OIDC_CLIENT_SECRET is required when OIDC_ISSUER is set.");
-        }
-        String iss = trimSlash(issuer);
-        String back = (backchannel == null || backchannel.isBlank()) ? iss : trimSlash(backchannel);
-        return ClientRegistration.withRegistrationId(REGISTRATION_ID)
-                .clientName("cloud-stack")
-                .clientId(clientId == null || clientId.isBlank() ? "labelhive" : clientId)
-                .clientSecret(clientSecret)
-                .clientAuthenticationMethod(ClientAuthenticationMethod.CLIENT_SECRET_BASIC)
-                .authorizationGrantType(AuthorizationGrantType.AUTHORIZATION_CODE)
-                .redirectUri("{baseUrl}/login/oauth2/code/{registrationId}")
-                .scope("openid", "profile", "email")
-                .issuerUri(iss)
-                .authorizationUri(iss + "/oidc/authorize")
-                .tokenUri(back + "/oidc/token")
-                .jwkSetUri(back + "/oidc/keys")
-                // No userinfo call: every claim (roles included) is in the ID token.
-                .userNameAttributeName("preferred_username")
-                .providerConfigurationMetadata(Map.of("end_session_endpoint", iss + "/oidc/end_session"))
-                .build();
-    }
-
-    private static String trimSlash(String s) {
-        String t = s.trim();
-        while (t.endsWith("/")) t = t.substring(0, t.length() - 1);
-        return t;
+        log.info("sign-in modes: {}", mode.describe());
+        return mode;
     }
 
     @Bean
-    public CloudstackOidcUserService cloudstackOidcUserService(AppUserRepository users) {
-        return new CloudstackOidcUserService(users);
+    @Conditional(OidcEnabledCondition.class)
+    public LazyOidcClientRegistrationRepository oidcClientRegistrationRepository(OidcProperties oidc) {
+        oidc.validate();
+        return new LazyOidcClientRegistrationRepository(oidc);
     }
 
     @Bean
-    public SecurityFilterChain oidcFilterChain(HttpSecurity http, ClientRegistrationRepository repo,
-                                               CloudstackOidcUserService userService) throws Exception {
+    @Conditional(OidcEnabledCondition.class)
+    public OidcSignInUserService oidcSignInUserService(AppUserRepository users, RoleMapper roles) {
+        return new OidcSignInUserService(users, roles);
+    }
+
+    @Bean
+    @Conditional(LocalLoginCondition.class)
+    public LocalUserDetailsService localUserDetailsService(AppUserRepository users) {
+        return new LocalUserDetailsService(users);
+    }
+
+    @Bean
+    @Conditional(LocalLoginCondition.class)
+    public LocalAdminBootstrap localAdminBootstrap(AppUserRepository users, PasswordEncoder encoder,
+                                                   LocalLoginProperties props) {
+        return new LocalAdminBootstrap(users, encoder, props);
+    }
+
+    @Bean
+    public SecurityFilterChain signInFilterChain(HttpSecurity http, SignInMode mode,
+                                                 ObjectProvider<LazyOidcClientRegistrationRepository> repoProvider,
+                                                 ObjectProvider<OidcSignInUserService> userServiceProvider,
+                                                 ObjectProvider<LocalUserDetailsService> localUsersProvider,
+                                                 PasswordEncoder encoder) throws Exception {
         RequestMatcher mcp = new OrRequestMatcher(
                 new AntPathRequestMatcher("/sse"), new AntPathRequestMatcher("/sse/**"),
                 new AntPathRequestMatcher("/mcp"), new AntPathRequestMatcher("/mcp/**"));
@@ -110,7 +110,7 @@ public class OidcSecurityConfig {
         CsrfTokenRequestAttributeHandler csrfHandler = new CsrfTokenRequestAttributeHandler();
         csrfHandler.setCsrfRequestAttributeName(null);
 
-        return http
+        http
                 .csrf(c -> c
                         .csrfTokenRepository(CookieCsrfTokenRepository.withHttpOnlyFalse())
                         .csrfTokenRequestHandler(csrfHandler)
@@ -119,6 +119,7 @@ public class OidcSecurityConfig {
                         .ignoringRequestMatchers(mcp))
                 .authorizeHttpRequests(a -> a
                         .requestMatchers("/actuator/health", "/actuator/health/**", "/error").permitAll()
+                        .requestMatchers(FORM_LOGIN_PATH).permitAll()
                         .requestMatchers("/api/me", "/api/auth/me").authenticated()
                         .requestMatchers(HttpMethod.GET, "/api/jobs").hasAnyRole("ADMIN", "WORKER")
                         .requestMatchers("/api/jobs/*/tasks/**").hasAnyRole("ADMIN", "WORKER")
@@ -127,29 +128,59 @@ public class OidcSecurityConfig {
                         .anyRequest().authenticated())
                 .exceptionHandling(e -> e
                         .defaultAuthenticationEntryPointFor(new HttpStatusEntryPoint(HttpStatus.UNAUTHORIZED), api)
-                        .defaultAuthenticationEntryPointFor(new LoginUrlAuthenticationEntryPoint(LOGIN_PATH),
+                        .defaultAuthenticationEntryPointFor(new LoginUrlAuthenticationEntryPoint(FORM_LOGIN_PATH),
                                 AntPathRequestMatcher.antMatcher("/**")))
-                .oauth2Login(o -> o
-                        .authorizationEndpoint(ae -> ae.authorizationRequestResolver(
-                                new PortFollowingAuthorizationRequestResolver(repo)))
-                        .userInfoEndpoint(u -> u.oidcUserService(userService))
-                        .defaultSuccessUrl("/", false)
-                        .failureHandler((req, res, ex) -> {
-                            boolean noRole = ex instanceof OAuth2AuthenticationException oae
-                                    && CloudstackOidcUserService.NO_ROLE.equals(oae.getError().getErrorCode());
-                            res.setStatus(noRole ? HttpServletResponse.SC_FORBIDDEN : HttpServletResponse.SC_UNAUTHORIZED);
-                            res.setContentType("text/html;charset=utf-8");
-                            String msg = noRole
-                                    ? "Your account has no LabelHive role (admin or labeler). Ask the site admin for access."
-                                    : "Sign-in failed. <a href=\"" + LOGIN_PATH + "\">Try again</a>.";
-                            res.getOutputStream().write(("<!doctype html><title>LabelHive</title><h1>LabelHive</h1><p>"
-                                    + msg + "</p>").getBytes(StandardCharsets.UTF_8));
-                        }))
-                .logout(l -> l
-                        .logoutUrl("/logout")
-                        .logoutSuccessHandler(new PortFollowingLogoutSuccessHandler(repo)))
-                .httpBasic(c -> c.disable())
-                .formLogin(c -> c.disable())
-                .build();
+                .httpBasic(c -> c.disable());
+
+        if (mode.oidc()) {
+            LazyOidcClientRegistrationRepository repo = repoProvider.getObject();
+            OidcSignInUserService userService = userServiceProvider.getObject();
+            http.oauth2Login(o -> o
+                    .loginPage(FORM_LOGIN_PATH)
+                    .authorizationEndpoint(ae -> ae.authorizationRequestResolver(
+                            new PortFollowingAuthorizationRequestResolver(repo)))
+                    .userInfoEndpoint(u -> u.oidcUserService(userService))
+                    .defaultSuccessUrl("/", false)
+                    .failureHandler(new OidcFailureHandler()));
+            http.addFilterBefore(new ProviderUnavailableFilter(repo), OAuth2AuthorizationRequestRedirectFilter.class);
+        }
+
+        if (mode.local()) {
+            DaoAuthenticationProvider dao = new DaoAuthenticationProvider();
+            dao.setUserDetailsService(localUsersProvider.getObject());
+            dao.setPasswordEncoder(encoder);
+            SavedRequestAwareAuthenticationSuccessHandler success = new SavedRequestAwareAuthenticationSuccessHandler();
+            success.setDefaultTargetUrl("/");
+            http.authenticationProvider(dao).formLogin(f -> f
+                    .loginPage(FORM_LOGIN_PATH)
+                    .loginProcessingUrl(FORM_LOGIN_PATH)
+                    .successHandler((req, res, auth) -> {
+                        SignInLog.ok("local", null, auth.getName(), isAdmin(auth) ? "ADMIN" : "WORKER");
+                        success.onAuthenticationSuccess(req, res, auth);
+                    })
+                    .failureHandler((req, res, ex) -> {
+                        SignInLog.refused("local", "bad_credentials", null, req.getParameter("username"));
+                        res.sendRedirect(req.getContextPath() + FORM_LOGIN_PATH + "?error");
+                    }));
+        } else {
+            http.formLogin(c -> c.disable());
+        }
+
+        SimpleUrlLogoutSuccessHandler plain = new SimpleUrlLogoutSuccessHandler();
+        plain.setDefaultTargetUrl("/");
+        LogoutSuccessHandler logout = (req, res, auth) -> {
+            // Provider sign-out only for a provider session; the handler needs the discovered registration.
+            LazyOidcClientRegistrationRepository repo = repoProvider.getIfAvailable();
+            if (repo != null && auth != null && auth.getPrincipal() instanceof OidcUser) {
+                new PortFollowingLogoutSuccessHandler(repo).onLogoutSuccess(req, res, auth);
+            } else {
+                plain.onLogoutSuccess(req, res, auth);
+            }
+        };
+        return http.logout(l -> l.logoutUrl("/logout").logoutSuccessHandler(logout)).build();
+    }
+
+    private static boolean isAdmin(Authentication auth) {
+        return auth.getAuthorities().stream().anyMatch(a -> "ROLE_ADMIN".equals(a.getAuthority()));
     }
 }

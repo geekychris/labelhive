@@ -42,6 +42,14 @@ spec:
               valueFrom: {configMapKeyRef: {name: labelhive-oidc, key: OIDC_CLIENT_ID}}
             - name: OIDC_CLIENT_SECRET
               valueFrom: {secretKeyRef: {name: labelhive-oidc, key: client-secret}}
+            - name: OIDC_SCOPES
+              valueFrom: {configMapKeyRef: {name: labelhive-oidc, key: OIDC_SCOPES, optional: true}}
+            - name: OIDC_ROLE_CLAIM
+              valueFrom: {configMapKeyRef: {name: labelhive-oidc, key: OIDC_ROLE_CLAIM, optional: true}}
+            - name: OIDC_ROLE_MAP
+              valueFrom: {configMapKeyRef: {name: labelhive-oidc, key: OIDC_ROLE_MAP, optional: true}}
+            - name: LOCAL_LOGIN_ENABLED
+              valueFrom: {configMapKeyRef: {name: labelhive-oidc, key: LOCAL_LOGIN_ENABLED, optional: true}}
           readinessProbe:
             httpGet:
               path: /actuator/health

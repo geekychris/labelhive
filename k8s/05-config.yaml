@@ -1,5 +1,6 @@
-# Site settings for the backend's OIDC sign-in. Edit for your site before
-# applying (cloud-stack's deploy/labelhive renders these per site instead).
+# Site settings for the backend's OIDC sign-in. Edit every value for your site
+# before applying (a site's own deploy tooling may render these instead).
+# Leave OIDC_ISSUER out (and the Secret below) to run standalone with local accounts.
 #
 # Two Secrets are NOT in git; create them once:
 #   kubectl -n labelhive create secret generic labelhive-db \
@@ -12,7 +13,14 @@ metadata:
   name: labelhive-oidc
   namespace: labelhive
 data:
-  OIDC_ISSUER: https://auth.hitorro.com
-  # Server-to-server base URL (token, JWKS); defaults to the issuer.
-  OIDC_BACKCHANNEL_URL: https://auth.hitorro.com
+  OIDC_ISSUER: https://auth.example.com
+  # Server-to-server base URL (token, JWKS); empty = the issuer.
+  OIDC_BACKCHANNEL_URL: ""
   OIDC_CLIENT_ID: labelhive
+  # Optional: OIDC_SCOPES (default "openid profile email"), OIDC_ROLE_CLAIM (default "roles"),
+  # OIDC_ROLE_MAP (providerRole=appRole,..., default admin=admin,labeler=labeler),
+  # LOCAL_LOGIN_ENABLED ("true" lets local accounts sign in next to OIDC).
+  OIDC_SCOPES: "openid profile email"
+  OIDC_ROLE_CLAIM: roles
+  OIDC_ROLE_MAP: ""
+  LOCAL_LOGIN_ENABLED: ""

@@ -3,6 +3,7 @@ package com.datalabel.controller;
 import com.datalabel.domain.AppUser;
 import com.datalabel.repository.AppUserRepository;
 import com.datalabel.security.CurrentUser;
+import com.datalabel.security.RoleMapper;
 import jakarta.servlet.http.HttpServletRequest;
 import org.springframework.web.bind.annotation.*;
 
@@ -15,16 +16,17 @@ public class AuthController {
 
     private final CurrentUser currentUser;
     private final AppUserRepository users;
+    private final RoleMapper roleMapper;
 
-    public AuthController(CurrentUser currentUser, AppUserRepository users) {
-        this.currentUser = currentUser; this.users = users;
+    public AuthController(CurrentUser currentUser, AppUserRepository users, RoleMapper roleMapper) {
+        this.currentUser = currentUser; this.users = users; this.roleMapper = roleMapper;
     }
 
     @GetMapping("/me")
     public Map<String, Object> me(HttpServletRequest req) {
         AppUser u = currentUser.resolve(req);
         if (u == null) return Map.of("authenticated", false, "debug", currentUser.isDebugMode());
-        Map<String, Object> m = new java.util.LinkedHashMap<>(MeController.describe(u, currentUser.isDebugMode()));
+        Map<String, Object> m = new java.util.LinkedHashMap<>(MeController.describe(u, currentUser.isDebugMode(), roleMapper));
         m.put("authenticated", true);
         return m;
     }

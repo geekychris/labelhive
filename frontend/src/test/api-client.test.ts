@@ -64,8 +64,9 @@ describe('api client', () => {
       const assign = vi.spyOn(nav, 'assign').mockImplementation(() => {});
       fetchMock.mockResolvedValueOnce(new Response('', { status: 401 }));
       await expect(api.listJobs()).rejects.toThrow(/401/);
-      expect(LOGIN_URL).toBe('/oauth2/authorization/cloudstack');
-      expect(assign).toHaveBeenCalledWith('/oauth2/authorization/cloudstack');
+      expect(LOGIN_URL).toBe('/login');
+      expect(assign).toHaveBeenCalledTimes(1);
+      expect(assign).toHaveBeenCalledWith('/login');
       assign.mockRestore();
     });
 

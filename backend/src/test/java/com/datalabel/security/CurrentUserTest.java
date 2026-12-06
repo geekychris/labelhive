@@ -6,6 +6,9 @@ import com.datalabel.repository.AppUserRepository;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.mock.web.MockHttpServletRequest;
+import org.springframework.security.authentication.AnonymousAuthenticationToken;
+import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
+import org.springframework.security.core.authority.AuthorityUtils;
 import org.springframework.security.core.context.SecurityContextHolder;
 
 import java.util.Optional;
@@ -34,5 +37,24 @@ class CurrentUserTest {
         req.addHeader("X-User-Id", "alice");
 
         assertThat(new CurrentUser(users, true).resolve(req)).isSameAs(alice);
+    }
+
+    @Test void aLocalAccountResolvesByUsername() {
+        AppUserRepository users = mock(AppUserRepository.class);
+        AppUser sam = AppUser.builder().id(9L).username("sam").role(Role.WORKER).build();
+        when(users.findByUsername("sam")).thenReturn(Optional.of(sam));
+        SecurityContextHolder.getContext().setAuthentication(
+                new UsernamePasswordAuthenticationToken("sam", null, RoleMapper.authoritiesFor(Role.WORKER)));
+
+        assertThat(new CurrentUser(users, false).resolve(new MockHttpServletRequest())).isSameAs(sam);
+    }
+
+    @Test void anAnonymousRequestResolvesToNobody() {
+        AppUserRepository users = mock(AppUserRepository.class);
+        SecurityContextHolder.getContext().setAuthentication(
+                new AnonymousAuthenticationToken("k", "anonymousUser", AuthorityUtils.createAuthorityList("ROLE_ANONYMOUS")));
+
+        assertThat(new CurrentUser(users, false).resolve(new MockHttpServletRequest())).isNull();
+        verifyNoInteractions(users);
     }
 }

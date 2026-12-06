@@ -5,6 +5,7 @@ import com.datalabel.controller.MeController;
 import com.datalabel.domain.AppUser;
 import com.datalabel.domain.Role;
 import com.datalabel.repository.AppUserRepository;
+import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -13,7 +14,12 @@ import org.springframework.context.annotation.Import;
 import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import org.springframework.security.oauth2.core.oidc.OidcIdToken;
 import org.springframework.security.oauth2.core.oidc.user.DefaultOidcUser;
+import org.springframework.test.context.DynamicPropertyRegistry;
+import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.context.TestPropertySource;
+import org.springframework.security.oauth2.client.registration.ClientRegistration;
+import org.springframework.security.oauth2.core.AuthorizationGrantType;
+import com.datalabel.security.LoginController;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.request.RequestPostProcessor;
@@ -24,6 +30,9 @@ import java.util.Optional;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.hamcrest.Matchers.*;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.oidcLogin;
@@ -32,17 +41,25 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
 
 /** The deployed security model: OIDC sign-in, 401 for API, redirect for browsers, roles, no debug header. */
-@WebMvcTest(controllers = {MeController.class, AuthController.class})
+@WebMvcTest(controllers = {MeController.class, AuthController.class, LoginController.class})
 @Import({OidcSecurityConfig.class, CurrentUser.class})
 @TestPropertySource(properties = {
-        "datalabel.oidc.issuer=https://auth.hitorro.com",
-        "datalabel.oidc.backchannel-url=https://auth.hitorro.com:8443",
         "datalabel.oidc.client-id=labelhive",
         "datalabel.oidc.client-secret=test-only-not-a-secret",
+        "datalabel.oidc.scopes=openid profile email groups",
 })
 class OidcSecurityWebTest {
 
+    static final FakeProvider provider = new FakeProvider();
+
+    @DynamicPropertySource static void issuer(DynamicPropertyRegistry r) {
+        r.add("datalabel.oidc.issuer", provider::issuer);
+    }
+
+    @AfterAll static void stop() { provider.close(); }
+
     @Autowired MockMvc mvc;
+    @Autowired org.springframework.context.ApplicationContext ctx;
     @MockitoBean AppUserRepository users;
 
     @BeforeEach void setup() {
@@ -53,17 +70,21 @@ class OidcSecurityWebTest {
     }
 
     private static RequestPostProcessor as(String sub, String username, String role) {
-        OidcIdToken token = OidcIdToken.withTokenValue("id-token").issuer("https://auth.hitorro.com").subject(sub)
+        OidcIdToken token = OidcIdToken.withTokenValue("id-token").issuer(provider.issuer()).subject(sub)
                 .issuedAt(Instant.now()).expiresAt(Instant.now().plusSeconds(300))
                 .claim("preferred_username", username).claim("roles", List.of(role)).build();
-        var authorities = RoleMapping.authorities(RoleMapping.knownRoles(List.of(role)));
-        return oidcLogin().clientRegistration(OidcSecurityConfig.registration("https://auth.hitorro.com",
-                        "https://auth.hitorro.com:8443", "labelhive", "test-only-not-a-secret"))
+        var authorities = RoleMapper.authorities(new RoleMapper().knownRoles(List.of(role)));
+        ClientRegistration reg = ClientRegistration.withRegistrationId(OidcSecurityConfig.REGISTRATION_ID)
+                .clientId("labelhive").authorizationGrantType(AuthorizationGrantType.AUTHORIZATION_CODE)
+                .redirectUri("{baseUrl}/login/oauth2/code/{registrationId}").scope("openid")
+                .authorizationUri(provider.issuer() + "/authorize").tokenUri(provider.issuer() + "/token")
+                .jwkSetUri(provider.issuer() + "/jwks").build();
+        return oidcLogin().clientRegistration(reg)
                 .oidcUser(new DefaultOidcUser(authorities, token, "preferred_username"));
     }
 
     private static RequestPostProcessor lanPort8443() {
-        return r -> { r.setScheme("https"); r.setSecure(true); r.setServerName("labelhive.hitorro.com"); r.setServerPort(8443); return r; };
+        return r -> { r.setScheme("https"); r.setSecure(true); r.setServerName("labelhive.example.com"); r.setServerPort(8443); return r; };
     }
 
     @Test void unauthenticatedApiCallIs401() throws Exception {
@@ -72,28 +93,47 @@ class OidcSecurityWebTest {
         mvc.perform(get("/api/auth/me").header("Accept", "text/html")).andExpect(status().isUnauthorized());
     }
 
-    @Test void unauthenticatedBrowserIsSentToTheProvider() throws Exception {
-        mvc.perform(get("/work/3").header("Accept", "text/html"))
-                .andExpect(status().isFound())
-                .andExpect(redirectedUrl("http://localhost/oauth2/authorization/cloudstack"));
+    @Test void registrationIdIsNeutral() {
+        assertThat(OidcSecurityConfig.REGISTRATION_ID).isEqualTo("oidc");
+        assertThat(OidcSecurityConfig.LOGIN_PATH).isEqualTo("/oauth2/authorization/oidc");
     }
 
-    @Test void loginStartRedirectsToTheIssuerWithPkce() throws Exception {
-        mvc.perform(get("/oauth2/authorization/cloudstack"))
+    @Test void unauthenticatedBrowserGoesToLoginAndOnToTheProvider() throws Exception {
+        mvc.perform(get("/work/3").header("Accept", "text/html"))
+                .andExpect(status().isFound())
+                .andExpect(redirectedUrl("http://localhost/login"));
+        // OIDC only: the login page is a straight redirect to the provider.
+        mvc.perform(get("/login"))
+                .andExpect(status().isFound())
+                .andExpect(header().string("Location", "/oauth2/authorization/oidc"));
+    }
+
+    @Test void loginStartRedirectsToTheDiscoveredAuthorizeEndpointWithPkceAndScopes() throws Exception {
+        mvc.perform(get("/oauth2/authorization/oidc"))
                 .andExpect(status().isFound())
                 .andExpect(header().string("Location", allOf(
-                        startsWith("https://auth.hitorro.com/oidc/authorize?"),
+                        startsWith(provider.issuer() + "/authorize?"),
                         containsString("client_id=labelhive"),
                         containsString("code_challenge_method=S256"),
-                        containsString("scope=openid%20profile%20email"))));
+                        containsString("scope=openid%20profile%20email%20groups"),
+                        containsString("redirect_uri=http://localhost/login/oauth2/code/oidc"))));
     }
 
     @Test void loginStartFollowsTheLanPort() throws Exception {
-        mvc.perform(get("/oauth2/authorization/cloudstack").with(lanPort8443()))
+        mvc.perform(get("/oauth2/authorization/oidc").with(lanPort8443()))
                 .andExpect(status().isFound())
                 .andExpect(header().string("Location", allOf(
-                        startsWith("https://auth.hitorro.com:8443/oidc/authorize?"),
-                        containsString("redirect_uri=https://labelhive.hitorro.com:8443/login/oauth2/code/cloudstack"))));
+                        startsWith("http://127.0.0.1:8443/authorize?"),
+                        containsString("redirect_uri=https://labelhive.example.com:8443/login/oauth2/code/oidc"))));
+    }
+
+    @Test void localLoginIsRefusedWhenOidcIsSetWithoutTheFlag() throws Exception {
+        var r = mvc.perform(post("/login").param("username", "admin").param("password", "whatever-long-enough").with(csrf()))
+                .andReturn().getResponse();
+        assertThat(r.getStatus()).isBetween(400, 499);
+        verify(users, never()).findByUsername(any());
+        assertThat(ctx.getBeansOfType(LocalUserDetailsService.class)).isEmpty();
+        assertThat(ctx.getBeansOfType(LocalAdminBootstrap.class)).isEmpty();
     }
 
     @Test void debugHeaderIsIgnored() throws Exception {
@@ -160,12 +200,12 @@ class OidcSecurityWebTest {
         mvc.perform(post("/logout").with(as("pau_chris", "chris", "admin")).with(csrf()))
                 .andExpect(status().isFound())
                 .andExpect(header().string("Location", allOf(
-                        startsWith("https://auth.hitorro.com/oidc/end_session?"),
+                        startsWith(provider.issuer() + "/logout?"),
                         containsString("id_token_hint=id-token"),
                         containsString("post_logout_redirect_uri=http://localhost/"))));
         mvc.perform(post("/logout").with(as("pau_chris", "chris", "admin")).with(csrf()).with(lanPort8443()))
                 .andExpect(header().string("Location", allOf(
-                        startsWith("https://auth.hitorro.com:8443/oidc/end_session?"),
-                        containsString("post_logout_redirect_uri=https://labelhive.hitorro.com:8443/"))));
+                        startsWith("http://127.0.0.1:8443/logout?"),
+                        containsString("post_logout_redirect_uri=https://labelhive.example.com:8443/"))));
     }
 }
