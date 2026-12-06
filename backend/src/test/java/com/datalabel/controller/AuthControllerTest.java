@@ -25,7 +25,7 @@ class AuthControllerTest {
     @BeforeEach void setup() {
         currentUser = mock(CurrentUser.class);
         users = mock(AppUserRepository.class);
-        mvc = MockMvcBuilders.standaloneSetup(new AuthController(currentUser, users)).build();
+        mvc = MockMvcBuilders.standaloneSetup(new AuthController(currentUser, users, new com.datalabel.security.RoleMapper())).build();
     }
 
     @Test void meReturnsAuthenticatedFalseWhenNoUser() throws Exception {

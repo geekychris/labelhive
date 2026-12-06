@@ -21,7 +21,7 @@ public class AppUser {
     @Column(nullable = false, length = 16)
     private Role role;
 
-    /** OIDC `sub` of the cloud-stack login service; null for debug/demo users. */
+    /** OIDC `sub` of the provider; null for local, debug and demo users. */
     @Column(name = "oidc_subject", unique = true, length = 128)
     private String oidcSubject;
 

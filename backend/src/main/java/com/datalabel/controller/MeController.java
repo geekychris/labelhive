@@ -2,7 +2,7 @@ package com.datalabel.controller;
 
 import com.datalabel.domain.AppUser;
 import com.datalabel.security.CurrentUser;
-import com.datalabel.security.RoleMapping;
+import com.datalabel.security.RoleMapper;
 import jakarta.servlet.http.HttpServletRequest;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.core.Authentication;
@@ -19,36 +19,40 @@ import java.util.Map;
 /**
  * {@code GET /api/me}: who is signed in, for the UI and for deployment checks:
  * {@code {"username":"alice","roles":["labeler"],"name":...,"email":...,"sub":...,"id":12,"role":"WORKER"}}.
- * {@code roles} are the provider's role names for this app (admin, labeler).
+ * {@code roles} are this app's role names (admin, labeler), mapped from the provider's role claim.
  * 401 when nobody is signed in.
  */
 @RestController
 public class MeController {
 
     private final CurrentUser currentUser;
+    private final RoleMapper roleMapper;
 
-    public MeController(CurrentUser currentUser) { this.currentUser = currentUser; }
+    public MeController(CurrentUser currentUser, RoleMapper roleMapper) {
+        this.currentUser = currentUser;
+        this.roleMapper = roleMapper;
+    }
 
     @GetMapping("/api/me")
     public Map<String, Object> me(HttpServletRequest req) {
         AppUser u = currentUser.resolve(req);
         if (u == null) throw new ResponseStatusException(HttpStatus.UNAUTHORIZED);
-        return describe(u, currentUser.isDebugMode());
+        return describe(u, currentUser.isDebugMode(), roleMapper);
     }
 
-    /** The signed-in user's provider role names (the ID token's roles claim; the app role in debug mode). */
-    static List<String> roles(AppUser u) {
+    /** The signed-in user's app role names (the ID token's role claim, mapped; the stored role otherwise). */
+    static List<String> roles(AppUser u, RoleMapper roleMapper) {
         Authentication auth = SecurityContextHolder.getContext().getAuthentication();
         if (auth != null && auth.getPrincipal() instanceof OidcUser oidc) {
-            return RoleMapping.knownRoles(oidc.getClaims().get("roles"));
+            return roleMapper.rolesFrom(oidc.getClaims());
         }
-        return RoleMapping.fromAppRole(u.getRole());
+        return RoleMapper.fromAppRole(u.getRole());
     }
 
-    static Map<String, Object> describe(AppUser u, boolean debug) {
+    static Map<String, Object> describe(AppUser u, boolean debug, RoleMapper roleMapper) {
         Map<String, Object> m = new LinkedHashMap<>();
         m.put("username", u.getUsername());
-        m.put("roles", roles(u));
+        m.put("roles", roles(u, roleMapper));
         Authentication auth = SecurityContextHolder.getContext().getAuthentication();
         if (auth != null && auth.getPrincipal() instanceof OidcUser oidc) {
             m.put("sub", oidc.getSubject());

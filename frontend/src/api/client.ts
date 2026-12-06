@@ -16,8 +16,8 @@ function storeSet(kind: 'localStorage' | 'sessionStorage', key: string, value: s
 
 let debugUserId: string | null = storeGet('localStorage', 'debugUserId');
 
-/** Where the backend starts an OpenID Connect sign-in (registrationId `cloudstack`). */
-export const LOGIN_URL = '/oauth2/authorization/cloudstack';
+/** The backend's sign-in page: a form, a link to the provider, or a redirect to it, depending on how the site is set up. */
+export const LOGIN_URL = '/login';
 const LOGIN_GUARD_KEY = 'labelhive.loginRedirectAt';
 
 /** Indirection so tests can observe navigation (jsdom can't navigate). */

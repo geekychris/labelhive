@@ -7,6 +7,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.core.env.Environment;
 import org.springframework.core.env.Profiles;
 import org.springframework.http.HttpStatus;
+import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.security.oauth2.core.oidc.user.OidcUser;
@@ -14,8 +15,8 @@ import org.springframework.stereotype.Component;
 import org.springframework.web.server.ResponseStatusException;
 
 /**
- * The app-side user behind a request. With OIDC (every profile but {@code debug})
- * it is the user record linked to the session's {@code sub}; the {@code X-User-Id}
+ * The app-side user behind a request. With sign-in (every profile but {@code debug})
+ * it is the user record linked to the session's {@code sub} (OIDC) or the local account's username; the {@code X-User-Id}
  * header is ignored. Only the {@code debug} profile (local development, which
  * {@link DebugSecurityConfig} refuses to combine with a deployment) reads the header.
  */
@@ -59,6 +60,10 @@ public class CurrentUser {
         if (auth == null || !auth.isAuthenticated()) return null;
         if (auth.getPrincipal() instanceof OidcUser oidc) {
             return users.findByOidcSubject(oidc.getSubject()).orElse(null);
+        }
+        if (auth instanceof UsernamePasswordAuthenticationToken) {
+            // A local account (username and password).
+            return users.findByUsername(auth.getName()).orElse(null);
         }
         return null;
     }

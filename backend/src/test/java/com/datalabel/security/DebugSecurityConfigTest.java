@@ -16,13 +16,13 @@ class DebugSecurityConfigTest {
     }
 
     @Test void refusesWhenAnIssuerIsConfigured() {
-        MockEnvironment env = new MockEnvironment().withProperty("datalabel.oidc.issuer", "https://auth.hitorro.com");
+        MockEnvironment env = new MockEnvironment().withProperty("datalabel.oidc.issuer", "https://auth.example.com");
         env.setActiveProfiles("debug");
         assertThatThrownBy(() -> DebugSecurityConfig.check(env)).isInstanceOf(IllegalStateException.class);
     }
 
     @Test void refusesWhenOidcIssuerEnvIsSet() {
-        MockEnvironment env = new MockEnvironment().withProperty("OIDC_ISSUER", "https://auth.geekychris.com");
+        MockEnvironment env = new MockEnvironment().withProperty("OIDC_ISSUER", "https://auth.example.org");
         env.setActiveProfiles("debug");
         assertThatThrownBy(() -> DebugSecurityConfig.check(env)).isInstanceOf(IllegalStateException.class);
     }
@@ -33,12 +33,5 @@ class DebugSecurityConfigTest {
             env.setActiveProfiles("debug", p);
             assertThatThrownBy(() -> DebugSecurityConfig.check(env)).isInstanceOf(IllegalStateException.class);
         }
-    }
-
-    @Test void oidcModeRequiresIssuerAndSecret() {
-        assertThatThrownBy(() -> OidcSecurityConfig.registration("", "", "labelhive", "s"))
-                .isInstanceOf(IllegalStateException.class).hasMessageContaining("OIDC_ISSUER");
-        assertThatThrownBy(() -> OidcSecurityConfig.registration("https://auth.hitorro.com", "", "labelhive", ""))
-                .isInstanceOf(IllegalStateException.class).hasMessageContaining("OIDC_CLIENT_SECRET");
     }
 }

@@ -1,50 +1,102 @@
 # LabelHive — sign-in and access
 
-## Deployed: OpenID Connect against the site's login service
+## Two ways to sign in
 
-Every profile except `debug` signs users in with OpenID Connect against the
-site's cloud-stack login service (an OIDC provider in the site proxy):
-authorization code flow with PKCE (S256), Spring registrationId `cloudstack`,
-scopes `openid profile email`. Deployments run the `deployed` profile.
+Every profile except `debug` signs users in one of two ways, chosen by the settings:
+
+| Settings | Sign-in |
+|---|---|
+| `OIDC_ISSUER` set | **OpenID Connect** against that provider. Local accounts are **off** unless `LOCAL_LOGIN_ENABLED=true`. |
+| `OIDC_ISSUER` unset | **Standalone**: local username and password accounts. `LOCAL_LOGIN_ENABLED` has no effect (a warning is logged if it is `false`). |
+
+`GET /login` is the one entry point: a username/password form when local
+accounts are on, a "Sign in with `<provider host>`" link when OIDC is on,
+both when both, and a straight redirect to the provider when OIDC is the
+only way in. The SPA and every unauthenticated browser request go there.
+
+## OpenID Connect
+
+Authorization code flow with PKCE (S256) and a confidential client (Spring
+registration id `oidc`). Deployments run the `deployed` profile.
 
 | Env var | Required | |
 |---|---|---|
-| `OIDC_ISSUER` | yes | e.g. `https://auth.hitorro.com` (Belmont), `https://auth.geekychris.com` (Orlando). The app refuses to start without it (outside `debug`). The ID token's `iss` must equal it. |
-| `OIDC_CLIENT_ID` | no (`labelhive`) | |
-| `OIDC_CLIENT_SECRET` | yes | from the Kubernetes Secret `labelhive-oidc`, key `client-secret` |
-| `OIDC_BACKCHANNEL_URL` | no (= issuer) | base for server-to-server calls (token, JWKS), e.g. `https://auth.hitorro.com:8443` with a pod `hostAliases` entry pointing `auth.<zone>` at the proxy, so sign-in works on the LAN with the WAN down |
+| `OIDC_ISSUER` | for OIDC | The provider's issuer URL. Empty = OIDC off. The discovery document's `issuer` and the ID token's `iss` must equal it. |
+| `OIDC_CLIENT_ID` | with an issuer | No default. |
+| `OIDC_CLIENT_SECRET` or `OIDC_CLIENT_SECRET_FILE` | with an issuer | From a Kubernetes Secret (`secretKeyRef`) or a mounted file (the file wins; its trailing newline is trimmed). |
+| `OIDC_BACKCHANNEL_URL` | no (= issuer) | Origin for server-to-server calls (the token and key endpoints are moved onto it, path kept), e.g. a name pods can resolve when the public one is not reachable from the cluster. |
+| `OIDC_SCOPES` | no | Space or comma separated; default `openid profile email`; `openid` is always sent. |
+| `OIDC_ROLE_CLAIM` | no | The ID token claim that lists the user's roles; default `roles`; a dotted path such as `realm_access.roles` is allowed. |
+| `OIDC_ROLE_MAP` | no | `providerRole=appRole[,...]`, app role `admin` or `labeler`; see Roles. |
 | `DB_PASSWORD` | yes | no default anywhere; `DB_HOST`, `DB_PORT`, `DB_NAME`, `DB_USER` as before |
 
-Endpoints used (all built from the env vars, no discovery, so the app starts
-while the provider is unreachable): authorize `OIDC_ISSUER/oidc/authorize`,
-token `BACKCHANNEL/oidc/token`, keys `BACKCHANNEL/oidc/keys`, end session
-`OIDC_ISSUER/oidc/end_session`. There is no userinfo call: every claim is in
-the ID token.
+The app starts with the provider down: the endpoints come from the issuer's
+discovery document (`<issuer>/.well-known/openid-configuration`), fetched on
+the first sign-in. A failure is remembered for 5 seconds, then retried; in the
+meantime starting a sign-in answers `503` "Sign-in is temporarily unavailable"
+and logs `signin unavailable reason=discovery_failed`. A provider that
+advertises PKCE methods without `S256` is refused. There is no userinfo call:
+the claims are read from the ID token.
 
-**Redirect URI** `{baseUrl}/login/oauth2/code/cloudstack`, where `{baseUrl}`
+**Redirect URI** `{baseUrl}/login/oauth2/code/oidc`, where `{baseUrl}`
 is the public name the proxy forwards (`server.forward-headers-strategy=framework`;
-the frontend nginx passes `X-Forwarded-Host`/`-Proto` on unchanged). So the
-client must be registered with `https://labelhive.<zone>/login/oauth2/code/cloudstack`
-(and at Belmont also the `:8443` variant).
+the frontend nginx passes `X-Forwarded-Host`/`-Proto` on unchanged). Register
+the client with `https://<public name>/login/oauth2/code/oidc`. (Before CS-277
+the id was `cloudstack`; a provider that still lists the old path should keep
+both until every instance runs this version.)
 
 **Following the request's port.** When the app is reached on an explicit
-non-443 https port (Belmont's LAN path `https://labelhive.hitorro.com:8443`),
-the authorization and end-session URLs get the same port
-(`https://auth.hitorro.com:8443/oidc/authorize`), because the provider sits
+non-443 https port (e.g. `https://app.example.com:8443`), the authorization and
+end-session URLs get the same port, because the provider is assumed to sit
 on the same proxy. (`PortFollowingAuthorizationRequestResolver`,
 `PortFollowingLogoutSuccessHandler`.)
 
+## Local accounts
+
+Rows of `app_user` with a BCrypt `password_hash` and a role. Rows made by an
+OIDC sign-in (hash `!oidc`) never sign in locally, and an OIDC identity never
+takes over a row with a local password: a sign-in whose username matches one is
+refused (`username_conflict`).
+
+On start, if no local account can sign in, an admin is created:
+`LOCAL_ADMIN_USERNAME` (default `admin`) with `LOCAL_ADMIN_PASSWORD` (or
+`LOCAL_ADMIN_PASSWORD_FILE`, at least 10 characters). With no password
+configured, a random one is generated and **logged once** at WARN (set the
+variable to avoid putting a password in the log). The line is in clear text, so
+if logs are shipped off the host, set the variable (or change the password
+right after the first sign-in) rather than rely on the generated one. An existing account is never
+changed. An admin adds more accounts with
+`POST /api/admin/local-users {"username","password","role":"admin|labeler"}`.
+There is no sign-up, reset, lockout or MFA yet.
+
+## Sign-in log
+
+One line per sign-in and per refusal, logger `com.datalabel.signin`, never a
+token or password:
+
+```
+signin ok mode=oidc sub=<sub> user=<name> role=ADMIN
+signin refused mode=oidc reason=no_role sub=<sub> user=<name>
+signin refused mode=local reason=bad_credentials sub=- user=<name>
+signin unavailable reason=discovery_failed
+```
+
 ### Roles
 
-The ID token's `roles` claim carries this app's role names for the user:
+The role claim (`OIDC_ROLE_CLAIM`) lists the user's provider roles; `OIDC_ROLE_MAP`
+turns them into this app's two roles. With no map the provider's names are
+the app's names (`admin`, `labeler`). Once a map is set it **replaces** that
+default (so `OIDC_ROLE_MAP=site-admin=admin,annotator=labeler` grants nothing
+to a plain `admin`); names are compared case-insensitively and a bad entry stops
+the app from starting.
 
-| Provider role | Authorities | App role (`app_user.role`) | Can |
+| App role | Authorities | Stored role (`app_user.role`) | Can |
 |---|---|---|---|
 | `admin` | `ROLE_ADMIN`, `ROLE_WORKER` | `ADMIN` | everything: jobs, units, reports, concerns, gold, MCP |
 | `labeler` | `ROLE_LABELER`, `ROLE_WORKER` | `WORKER` | list jobs, work tasks (`/api/jobs/*/tasks/**`), raise concerns |
 
-A sign-in with neither role is refused (403 page "no LabelHive role"); the
-provider normally stops such users before that. The provider is
+A sign-in with no mapped role is refused (403 page "no LabelHive role", no
+session, one `signin refused` log line); the provider normally stops such users before that. The provider is
 authoritative: the app-side role is rewritten on every sign-in.
 
 ### Users
@@ -53,14 +105,15 @@ The app keeps a row per user in `app_user` (judgments, trust and gold
 attribution point at it). On first sign-in it is created, keyed by the
 token's `sub` (`app_user.oidc_subject`, migration V8) with
 `username = preferred_username`; a later sign-in follows a changed username.
-An existing row with the same username and no subject (e.g. a seeded demo
-user) is adopted; a username already linked to another `sub` is refused.
+A row left by an earlier OIDC sign-in with the same username and no subject
+is adopted; a username already linked to another `sub`, or held by a local
+password account (e.g. a seeded demo user), is refused.
 
 ### Access rules
 
 | Path | Who |
 |---|---|
-| `/actuator/health` | anyone (probes) |
+| `/actuator/health`, `/login` | anyone (probes, sign-in page) |
 | `/api/me`, `/api/auth/me` | any signed-in user |
 | `GET /api/jobs`, `/api/jobs/*/tasks/**` | admin, labeler |
 | every other `/api/**` | admin |
@@ -68,8 +121,8 @@ user) is adopted; a username already linked to another `sub` is refused.
 | anything else | signed in |
 
 Unauthenticated API and MCP calls get **401**; the SPA reacts to a 401 by
-sending the browser to `/oauth2/authorization/cloudstack`. Other browser
-navigation is redirected there directly.
+sending the browser to `/login`. Other browser navigation is redirected
+there directly.
 
 `GET /api/me` → `{"username":"alice","roles":["labeler"],"sub":"pau_…","name":…,"email":…,"id":12,"role":"WORKER","debug":false}`
 (401 when not signed in). The header shows the user, their roles and a
@@ -81,8 +134,7 @@ back to `{baseUrl}/`.
 on the sign-out form). The MCP endpoints are exempt (clients can't fetch a
 token); they are admin-only and the session cookie is `SameSite=Lax`.
 
-The proxy also sends `X-Cloudstack-User`/`X-Cloudstack-Roles`; the app does
-not use them. The old `X-User-Id` header is ignored outside `debug`, and the
+Identity headers a proxy may add are not used. The old `X-User-Id` header is ignored outside `debug`, and the
 frontend nginx strips it.
 
 ### MCP and the Python SDK against a deployed instance
@@ -105,4 +157,12 @@ It cannot leak into a deployment: the app **refuses to start** with the
 `debug` profile when `OIDC_ISSUER` is set or the `deployed`/`prod` profile
 is active (`DebugSecurityConfig`). The old `datalabel.debug-auth` /
 `DATALABEL_DEBUG_AUTH` switch is gone; only the profile turns it on.
-There is no form login or HTTP basic in any profile any more.
+There is no HTTP basic in any profile.
+
+## Local sign-in limits
+
+`POST /login` has no lockout or rate limit; put the instance behind a proxy
+that limits it if it is exposed. Demo rows seeded with a BCrypt password can
+sign in whenever local sign-in is on, so keep `datalabel.demo.seed-on-startup`
+false in a deployment (the `deployed` profile already does). Prefer
+`LOCAL_ADMIN_PASSWORD(_FILE)` over the generated, logged password.
