@@ -74,6 +74,7 @@ class EndToEndIT {
         // The OIDC client is configured but never contacted by these service-level tests.
         r.add("datalabel.oidc.issuer", () -> "https://auth.example.test");
         r.add("datalabel.oidc.client-secret", () -> "test-only-not-a-secret");
+        r.add("datalabel.oidc.client-id", () -> "labelhive-test");
         if (EXTERNAL_URL != null) {
             // Use a fresh schema per test class to keep runs isolated.
             String schema = "it_" + UUID.randomUUID().toString().replace("-", "").substring(0, 12);
