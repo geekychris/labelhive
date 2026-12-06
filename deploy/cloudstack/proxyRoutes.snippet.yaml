@@ -1,0 +1,3 @@
+# Paste under proxyRoutes: in the site's infra/inventory.yaml (cloud-stack).
+proxyRoutes:
+  - {"name": "labelhive", "service": "mp2/labelhive", "exposure": "login"}

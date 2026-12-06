@@ -1,0 +1,3 @@
+# Paste under services: in the site's infra/inventory.yaml (cloud-stack).
+services:
+  - {"name": "labelhive", "host": "mp2", "port": 31850, "url": "http://mp2.local:31850/actuator/health", "ui": "https://labelhive.hitorro.com/", "purpose": "LabelHive (repo labelhive): labelling jobs, gold data, consensus; OIDC sign-in via auth.hitorro.com (docs/ACCESS.md), roles admin/labeler. k8s labelhive/labelhive with its own Postgres", "group": "apps", "auth": "OIDC client labelhive (secret labelhive/labelhive-oidc); DB secret labelhive/labelhive-db"}
