@@ -54,7 +54,13 @@ public class LocalAdminBootstrap implements ApplicationRunner {
                     LocalUserController.MIN_PASSWORD);
             return;
         }
-        users.save(AppUser.builder().username(name).passwordHash(encoder.encode(password)).role(Role.ADMIN).build());
+        try {
+            users.save(AppUser.builder().username(name).passwordHash(encoder.encode(password)).role(Role.ADMIN).build());
+        } catch (org.springframework.dao.DataIntegrityViolationException e) {
+            // Another replica started at the same time and created the account first.
+            log.info("Local admin '{}' was created by another instance; nothing to do", name);
+            return;
+        }
         if (generated) {
             log.warn("Created local admin '{}' with the generated password {} (shown once; "
                     + "set LOCAL_ADMIN_PASSWORD to choose your own)", name, password);

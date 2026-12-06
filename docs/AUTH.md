@@ -156,3 +156,11 @@ It cannot leak into a deployment: the app **refuses to start** with the
 is active (`DebugSecurityConfig`). The old `datalabel.debug-auth` /
 `DATALABEL_DEBUG_AUTH` switch is gone; only the profile turns it on.
 There is no HTTP basic in any profile.
+
+## Local sign-in limits
+
+`POST /login` has no lockout or rate limit; put the instance behind a proxy
+that limits it if it is exposed. Demo rows seeded with a BCrypt password can
+sign in whenever local sign-in is on, so keep `datalabel.demo.seed-on-startup`
+false in a deployment (the `deployed` profile already does). Prefer
+`LOCAL_ADMIN_PASSWORD(_FILE)` over the generated, logged password.
