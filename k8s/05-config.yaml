@@ -1,6 +1,8 @@
 # Site settings for the backend's OIDC sign-in. Edit every value for your site
 # before applying (a site's own deploy tooling may render these instead).
-# Leave OIDC_ISSUER out (and the Secret below) to run standalone with local accounts.
+# OIDC_ISSUER is empty below, so an unedited apply runs standalone with local accounts
+# (the first admin password is logged once; set LOCAL_ADMIN_PASSWORD to avoid that).
+# Set OIDC_ISSUER, OIDC_CLIENT_ID and the Secret below to sign in with your provider.
 #
 # Two Secrets are NOT in git; create them once:
 #   kubectl -n labelhive create secret generic labelhive-db \
@@ -13,7 +15,7 @@ metadata:
   name: labelhive-oidc
   namespace: labelhive
 data:
-  OIDC_ISSUER: https://auth.example.com
+  OIDC_ISSUER: ""   # e.g. https://auth.example.com ; empty = OIDC off
   # Server-to-server base URL (token, JWKS); empty = the issuer.
   OIDC_BACKCHANNEL_URL: ""
   OIDC_CLIENT_ID: labelhive

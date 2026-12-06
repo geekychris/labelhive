@@ -62,7 +62,9 @@ On start, if no local account can sign in, an admin is created:
 `LOCAL_ADMIN_USERNAME` (default `admin`) with `LOCAL_ADMIN_PASSWORD` (or
 `LOCAL_ADMIN_PASSWORD_FILE`, at least 10 characters). With no password
 configured, a random one is generated and **logged once** at WARN (set the
-variable to avoid putting a password in the log). An existing account is never
+variable to avoid putting a password in the log). The line is in clear text, so
+if logs are shipped off the host, set the variable (or change the password
+right after the first sign-in) rather than rely on the generated one. An existing account is never
 changed. An admin adds more accounts with
 `POST /api/admin/local-users {"username","password","role":"admin|labeler"}`.
 There is no sign-up, reset, lockout or MFA yet.
