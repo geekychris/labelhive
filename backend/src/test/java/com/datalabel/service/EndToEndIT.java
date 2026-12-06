@@ -22,6 +22,9 @@ import java.sql.DriverManager;
 import java.sql.Statement;
 import java.util.UUID;
 
+import org.junit.jupiter.api.condition.EnabledIf;
+import org.testcontainers.DockerClientFactory;
+
 import static org.assertj.core.api.Assertions.assertThat;
 
 /**
@@ -34,7 +37,14 @@ import static org.assertj.core.api.Assertions.assertThat;
  * {@code EXTERNAL_POSTGRES_URL=jdbc:postgresql://localhost:5432/datalabel}.
  */
 @SpringBootTest
+@EnabledIf(value = "com.datalabel.service.EndToEndIT#databaseAvailable", disabledReason =
+        "needs Docker (Testcontainers) or EXTERNAL_POSTGRES_URL")
 class EndToEndIT {
+
+    static boolean databaseAvailable() {
+        return EXTERNAL_URL != null || DockerClientFactory.instance().isDockerAvailable();
+    }
+
 
     private static final String EXTERNAL_URL = System.getenv("EXTERNAL_POSTGRES_URL");
     private static final String EXTERNAL_USER = envOr("EXTERNAL_POSTGRES_USER", envOr("DB_USER", "datalabel"));
@@ -47,7 +57,7 @@ class EndToEndIT {
     private static final PostgreSQLContainer<?> PG;
 
     static {
-        if (EXTERNAL_URL == null) {
+        if (EXTERNAL_URL == null && DockerClientFactory.instance().isDockerAvailable()) {
             PG = new PostgreSQLContainer<>("postgres:16-alpine")
                     .withDatabaseName("datalabel")
                     .withUsername("datalabel")
