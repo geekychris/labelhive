@@ -11,8 +11,8 @@ import org.springframework.web.util.UriComponentsBuilder;
 /**
  * PKCE (S256) on every authorization request, and the request's port on the
  * browser-facing authorization URI: when the app is reached on an explicit
- * non-443 https port (Belmont's LAN path {@code https://labelhive.hitorro.com:8443}),
- * the provider is on the same proxy and port ({@code https://auth.hitorro.com:8443}).
+ * non-443 https port (e.g. {@code https://app.example.com:8443}), the provider is
+ * taken to be on the same proxy and port ({@code https://auth.example.com:8443}).
  */
 public class PortFollowingAuthorizationRequestResolver implements OAuth2AuthorizationRequestResolver {
 

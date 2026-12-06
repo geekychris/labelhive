@@ -52,14 +52,29 @@ datalabel:
     public-url: ${LABELHIVE_PUBLIC_URL:}
     site-name: ${LABELHIVE_SITE_NAME:}
     notify-to: ${LABELHIVE_MAIL_NOTIFY_TO:}
-  # Sign-in is OpenID Connect against the site's cloud-stack login service
-  # (registrationId `cloudstack`). Every profile except `debug` requires
-  # OIDC_ISSUER and fails to start without it. See docs/RUN.md.
+  # Sign-in. With OIDC_ISSUER set, users sign in with OpenID Connect (the
+  # endpoints come from the issuer's discovery document, fetched on first use).
+  # With it unset the instance is standalone and signs in with local accounts.
+  # Every value is empty by default: no site settings live in the image. See docs/AUTH.md.
   oidc:
     issuer: ${OIDC_ISSUER:}
-    # Base URL for server-to-server calls (token, JWKS); defaults to the issuer.
+    # Base URL for server-to-server calls (token, JWKS); empty = the issuer.
     backchannel-url: ${OIDC_BACKCHANNEL_URL:}
-    client-id: ${OIDC_CLIENT_ID:labelhive}
+    client-id: ${OIDC_CLIENT_ID:}
     client-secret: ${OIDC_CLIENT_SECRET:}
+    # A mounted file holding the secret; wins over client-secret.
+    client-secret-file: ${OIDC_CLIENT_SECRET_FILE:}
+    scopes: ${OIDC_SCOPES:openid profile email}
+    # The ID token claim that lists the user's roles (a dotted path is allowed).
+    role-claim: ${OIDC_ROLE_CLAIM:roles}
+    # providerRole=appRole,... (appRole: admin or labeler). Empty = admin=admin,labeler=labeler.
+    role-map: ${OIDC_ROLE_MAP:}
+  # Local accounts: always on without OIDC_ISSUER; with it, only when true.
+  local-login:
+    enabled: ${LOCAL_LOGIN_ENABLED:}
+    admin-username: ${LOCAL_ADMIN_USERNAME:admin}
+    # Unset = a random password is generated and logged once at first start.
+    admin-password: ${LOCAL_ADMIN_PASSWORD:}
+    admin-password-file: ${LOCAL_ADMIN_PASSWORD_FILE:}
   demo:
     seed-on-startup: false

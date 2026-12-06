@@ -2,6 +2,7 @@ package com.datalabel.security;
 
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.context.annotation.Import;
 import org.springframework.context.annotation.Profile;
 import org.springframework.core.env.Environment;
 import org.springframework.core.env.Profiles;
@@ -18,6 +19,7 @@ import org.springframework.security.web.SecurityFilterChain;
  */
 @Configuration
 @Profile("debug")
+@Import(SignInConfig.class)
 public class DebugSecurityConfig {
 
     public DebugSecurityConfig(Environment env) {

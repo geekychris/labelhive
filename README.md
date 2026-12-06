@@ -52,11 +52,13 @@ In debug mode the seeder creates an admin user `demo` and three workers
 resolves identity from the `X-User-Id` header. The debug profile is for
 local development only and refuses to start next to a deployment.
 
-**Deployed, LabelHive signs users in with OpenID Connect** against the
-site's cloud-stack login service (roles `admin` and `labeler`; env
-`OIDC_ISSUER`, `OIDC_CLIENT_ID`, `OIDC_CLIENT_SECRET`, `OIDC_BACKCHANNEL_URL`,
-profile `deployed`). Every profile except `debug` requires it. See
-[docs/AUTH.md](docs/AUTH.md) for the model, the roles and the env vars.
+**Deployed, LabelHive signs users in with OpenID Connect** when `OIDC_ISSUER`
+is set (any standard provider; endpoints come from discovery; roles `admin` and
+`labeler`, with the scopes, role claim and role map configurable by env). With
+no OIDC settings it runs **standalone** with local accounts (the first admin is
+created at start, see AUTH.md); local login stays off next to OIDC unless
+`LOCAL_LOGIN_ENABLED=true`. See [docs/AUTH.md](docs/AUTH.md) for the model, the
+roles and the env vars.
 
 ### Tests
 
@@ -224,7 +226,7 @@ manifest set. devportal allocated a single externally-visible HTTP slot:
 | `local` | `http` | **18011** — for `docker run -p 18011:80 labelhive/frontend:latest` |
 
 In-cluster the **frontend nginx** proxies `/api`, `/sse` + `/mcp` (MCP),
-`/oauth2/`, `/login/oauth2/`, `/logout` (OIDC sign-in/out) and
+`/login` (sign-in page), `/oauth2/`, `/login/oauth2/`, `/logout` (sign-in/out) and
 `/actuator/health` to the internal `backend` ClusterIP service, and `backend` talks to a ClusterIP
 `postgres` service. Only the frontend exposes a NodePort — so the cluster
 surface is minimal and the demo URL is `http://<node-ip>:30009`.
@@ -252,7 +254,7 @@ open http://$(minikube ip):30009     # or: open http://localhost:30009 with kind
 The backend pod runs the `deployed` profile: OIDC sign-in against the
 site's login service (see [docs/AUTH.md](docs/AUTH.md)), so the client
 must be registered there with the redirect URI
-`https://<public name>/login/oauth2/code/cloudstack`. It no longer runs the
+`https://<public name>/login/oauth2/code/oidc`. It no longer runs the
 debug profile or the demo seeder. The lab's own deployment is cloud-stack's
 `deploy/labelhive` (one NodePort, 31850, behind the site proxy at
 `https://labelhive.<zone>/`).

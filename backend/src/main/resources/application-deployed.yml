@@ -1,6 +1,7 @@
-# The profile every real deployment runs (k8s/, cloud-stack deploy/labelhive).
-# OIDC_ISSUER, OIDC_CLIENT_SECRET and DB_PASSWORD are required; the debug
-# header identity cannot be combined with it.
+# The profile every real deployment runs (k8s/).
+# DB_PASSWORD is required. Set OIDC_ISSUER, OIDC_CLIENT_ID and OIDC_CLIENT_SECRET
+# for single sign-in; with none of them the instance is standalone and signs
+# in with local accounts. The debug header identity cannot be combined with it.
 server:
   servlet:
     session:
