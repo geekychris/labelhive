@@ -87,7 +87,31 @@ fi
 : "${OIDC_CLOUDSTACK_NAMESPACE:=cloudstack}"
 [ -n "${OIDC_CLOUDSTACK_SSH:-}" ] || die "OIDC_CLOUDSTACK_SSH is not set: the ssh target of the host running the site's cloud-stack"
 [[ "$OIDC_CLOUDSTACK_NAMESPACE" =~ ^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$ ]] || die "OIDC_CLOUDSTACK_NAMESPACE must be a namespace name: $OIDC_CLOUDSTACK_NAMESPACE"
-for tool in openssl sha256sum base64 ssh; do command -v "$tool" >/dev/null 2>&1 || die "$tool is required"; done
+
+# Every tool is checked before the first side effect (kubectl is the user's
+# own setting and may be a multi-word command such as "microk8s kubectl").
+need() { command -v "$1" >/dev/null 2>&1 || die "$1 is required but not on PATH ($PATH)"; }
+for tool in openssl base64 ssh tr cut head; do need "$tool"; done
+# shellcheck disable=SC2086
+set -- $KUBECTL; need "$1"; set --
+# sha256_hex: SHA-256 of stdin as 64 hex digits. GNU has sha256sum; macOS has
+# shasum; openssl is the last resort (its output ends in the digest).
+if command -v sha256sum >/dev/null 2>&1; then
+  sha256_hex() { sha256sum | cut -d' ' -f1; }
+elif command -v shasum >/dev/null 2>&1; then
+  sha256_hex() { shasum -a 256 | cut -d' ' -f1; }
+else
+  need sed
+  sha256_hex() { openssl dgst -sha256 | sed 's/.*= *//'; }
+fi
+# b64_decode: GNU and recent macOS take -d, older macOS -D; openssl always works.
+if printf 'QQ==' | base64 -d >/dev/null 2>&1; then
+  b64_decode() { base64 -d; }
+elif printf 'QQ==' | base64 -D >/dev/null 2>&1; then
+  b64_decode() { base64 -D; }
+else
+  b64_decode() { openssl base64 -d -A; }
+fi
 
 # The Secret: made here, in the app's cluster, only if absent. The value goes
 # from openssl to kubectl through a pipe: not a variable, not an argument.
@@ -105,7 +129,7 @@ fi
 
 # Only the hash leaves.
 # shellcheck disable=SC2086
-hash="$($KUBECTL -n "$NAMESPACE" get secret "$SECRET_NAME" -o jsonpath='{.data.client-secret}' | base64 -d | sha256sum | cut -d' ' -f1)"
+hash="$($KUBECTL -n "$NAMESPACE" get secret "$SECRET_NAME" -o jsonpath='{.data.client-secret}' | b64_decode | sha256_hex)"
 [[ "$hash" =~ ^[0-9a-f]{64}$ ]] || die "couldn't read the client secret $NAMESPACE/$SECRET_NAME"
 
 json="$(client_json)"

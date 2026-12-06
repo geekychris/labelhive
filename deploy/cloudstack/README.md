@@ -36,3 +36,10 @@ output line or ssh payload. The script refuses to run under `bash -x`.
 ./test-register-access-app.sh /path/to/cloud-stack   # stub kubectl/ssh/openssl; snippets need a cloud-stack checkout
 ./check-snippets.sh /path/to/cloud-stack             # runs cloud-stack's cmd/infraedit on a temp copy of its inventory
 ```
+
+## Tools
+
+The script needs `openssl`, `base64`, `ssh`, `tr`, `cut`, `head` and your `KUBECTL`, and checks for them before it
+changes anything. It hashes with `sha256sum`, else `shasum -a 256` (macOS), else `openssl dgst`. `jq` is not needed.
+`test-register-access-app.sh` runs the script with a PATH of one directory holding stubs and symlinks to those tools,
+so it passes the same on Linux and macOS.
