@@ -31,6 +31,20 @@ public class ExportService {
         this.units = units; this.judgments = judgments; this.users = users; this.jobs = jobs;
     }
 
+    private static Map<String, Object> judgmentRow(Judgment j, Map<Long, String> usernames) {
+        // LinkedHashMap, not Map.of: goldCorrect/createdAt are null for non-gold judgments.
+        Map<String, Object> m = new LinkedHashMap<>();
+        m.put("id", j.getId());
+        m.put("userId", j.getUserId());
+        m.put("username", usernames.getOrDefault(j.getUserId(), "user-" + j.getUserId()));
+        m.put("answer", j.getAnswer());
+        m.put("wasGold", j.isWasGold());
+        m.put("goldCorrect", j.getGoldCorrect());
+        m.put("timeMs", j.getTimeMs() == null ? 0 : j.getTimeMs());
+        m.put("createdAt", j.getCreatedAt() == null ? null : j.getCreatedAt().toString());
+        return m;
+    }
+
     public Map<String, Object> exportJob(Long jobId) {
         Job job = jobs.get(jobId);
         List<Unit> jobUnits = units.findByJobId(jobId);
@@ -41,16 +55,7 @@ public class ExportService {
 
         Map<Long, List<Map<String, Object>>> byUnit = new HashMap<>();
         for (Judgment j : all) {
-            byUnit.computeIfAbsent(j.getUnitId(), k -> new java.util.ArrayList<>()).add(Map.of(
-                    "id", j.getId(),
-                    "userId", j.getUserId(),
-                    "username", usernames.getOrDefault(j.getUserId(), "user-" + j.getUserId()),
-                    "answer", j.getAnswer(),
-                    "wasGold", j.isWasGold(),
-                    "goldCorrect", j.getGoldCorrect() == null ? null : j.getGoldCorrect(),
-                    "timeMs", j.getTimeMs() == null ? 0 : j.getTimeMs(),
-                    "createdAt", j.getCreatedAt() == null ? null : j.getCreatedAt().toString()
-            ));
+            byUnit.computeIfAbsent(j.getUnitId(), k -> new java.util.ArrayList<>()).add(judgmentRow(j, usernames));
         }
 
         List<Map<String, Object>> rows = new java.util.ArrayList<>();
