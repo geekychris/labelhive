@@ -1,6 +1,7 @@
 package com.datalabel.security;
 
 import com.datalabel.domain.ApiToken;
+import com.datalabel.domain.ApiTokenScope;
 import com.datalabel.repository.ApiTokenRepository;
 import org.springframework.stereotype.Service;
 
@@ -34,11 +35,16 @@ public class ApiTokens {
     /** Creates a token for the job; returns the saved record and the plaintext (shown once). */
     public record Issued(ApiToken token, String plaintext) {}
 
-    public Issued issue(String name, Long jobId) {
+    public Issued issue(String name, Long jobId) { return issue(name, jobId, ApiTokenScope.JOB_READ); }
+
+    /** A SERVICE token has no job (it creates its own); a JOB_READ token needs one. */
+    public Issued issue(String name, Long jobId, ApiTokenScope scope) {
+        if (scope == ApiTokenScope.SERVICE && jobId != null) throw new IllegalArgumentException("a service token has no job");
+        if (scope == ApiTokenScope.JOB_READ && jobId == null) throw new IllegalArgumentException("a job token needs a job");
         byte[] raw = new byte[32];
         RNG.nextBytes(raw);
         String plaintext = PREFIX + Base64.getUrlEncoder().withoutPadding().encodeToString(raw);
-        ApiToken t = repo.save(ApiToken.builder().name(name).jobId(jobId).tokenHash(hash(plaintext)).build());
+        ApiToken t = repo.save(ApiToken.builder().name(name).jobId(jobId).scope(scope).tokenHash(hash(plaintext)).build());
         return new Issued(t, plaintext);
     }
 

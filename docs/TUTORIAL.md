@@ -437,6 +437,19 @@ The tool definitions live in
 
 ---
 
+### 7.x Bulk import by external id, and results
+
+```bash
+# create a job with a service token, push items (safe to repeat), read results
+curl -H "Authorization: Bearer $LH_TOKEN" -H 'Content-Type: application/json' -X POST $LH/api/jobs \
+  -d '{"name":"Sentiment","templateType":"MULTIPLE_CHOICE","templateConfig":{"choices":["positive","neutral","negative","mixed"]},"minJudgments":3}'
+curl -H "Authorization: Bearer $LH_TOKEN" -H 'Content-Type: application/json' -X POST $LH/api/jobs/42/units/bulk \
+  -d '{"units":[{"externalId":"lbl-1","payload":{"text":"Great service"}}]}'
+curl -H "Authorization: Bearer $LH_TOKEN" "$LH/api/jobs/42/results?limit=500"
+```
+
+Re-posting the same body reports `unchanged` and creates nothing. Results carry the consensus, agreement and gold outcome per `externalId`.
+
 ## 8. Quality knobs — what to tune when
 
 A reference card for the inevitable "what should I set this to?":

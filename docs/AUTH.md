@@ -137,6 +137,25 @@ token); they are admin-only and the session cookie is `SameSite=Lax`.
 Identity headers a proxy may add are not used. The old `X-User-Id` header is ignored outside `debug`, and the
 frontend nginx strips it.
 
+### API tokens for service callers
+
+Two kinds of `Authorization: Bearer lh_…` token exist. Only the SHA-256 of a token is stored; the plaintext is shown once.
+
+| Scope | Issued by | May |
+|---|---|---|
+| `JOB_READ` (default) | `POST /api/jobs/{id}/tokens` (admin session) | `GET` under its own job only (units, export, results), never `/tasks` or `/tokens` |
+| `SERVICE` | `POST /api/tokens` `{"name":"survey-app"}` (admin session) | `POST /api/jobs` (create a job), and **only on jobs that token created**: `GET /api/jobs/{id}`, `GET /api/jobs/{id}/units[/{unit}]`, `POST /api/jobs/{id}/units/bulk`, `GET /api/jobs/{id}/results` |
+
+A `SERVICE` token gets **403** on every other route (tasks, `/api/tokens`, users, admin, clone, update, delete, `/export`) and on
+jobs created by someone else or by an admin. A revoked or unknown token gets **401**. Revoke with `DELETE /api/tokens/{id}`.
+`/api/tokens` is reachable with an admin session only, never with a bearer token.
+
+CSRF is not required when the request carries a bearer token (`Authorization: Bearer lh_…`): there is no cookie to ride on. Cookie-session
+requests still need the CSRF token.
+
+This is how the survey app (questionare_server) talks to LabelHive: an admin issues one `SERVICE` token and gives it to the survey app
+as `LABELHIVE_API_TOKEN`. See the survey app's `docs/LABELING.md`.
+
 ### MCP and the Python SDK against a deployed instance
 
 Pending. Both need a browser sign-in session today (MCP additionally the

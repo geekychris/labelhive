@@ -36,6 +36,7 @@ class ApiTokenWebTest {
     @MockitoBean JobService jobs;
     @MockitoBean ExportService exporter;
     @MockitoBean com.datalabel.service.UnitService unitService;
+    @MockitoBean com.datalabel.service.ResultsService results;
 
     @BeforeEach void setup() {
         when(repo.findByTokenHash(ApiTokens.hash(GOOD))).thenReturn(Optional.of(

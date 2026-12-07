@@ -14,6 +14,8 @@ public interface JudgmentRepository extends JpaRepository<Judgment, Long> {
 
     List<Judgment> findByUnitId(Long unitId);
 
+    List<Judgment> findByUnitIdIn(java.util.Collection<Long> unitIds);
+
     long countByUnitId(Long unitId);
 
     /** Hard-delete every judgment on a unit. Used by the EDIT-payload concern resolution path. */

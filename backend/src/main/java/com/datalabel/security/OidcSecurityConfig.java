@@ -94,13 +94,19 @@ public class OidcSecurityConfig {
         return new LocalAdminBootstrap(users, encoder, props);
     }
 
+    static boolean bearerApiToken(jakarta.servlet.http.HttpServletRequest req) {
+        String h = req.getHeader("Authorization");
+        return h != null && h.regionMatches(true, 0, "Bearer " + ApiTokens.PREFIX, 0, 7 + ApiTokens.PREFIX.length());
+    }
+
     @Bean
     public SecurityFilterChain signInFilterChain(HttpSecurity http, SignInMode mode,
                                                  ObjectProvider<LazyOidcClientRegistrationRepository> repoProvider,
                                                  ObjectProvider<OidcSignInUserService> userServiceProvider,
                                                  ObjectProvider<LocalUserDetailsService> localUsersProvider,
                                                  PasswordEncoder encoder,
-                                                 ObjectProvider<ApiTokens> apiTokens) throws Exception {
+                                                 ObjectProvider<ApiTokens> apiTokens,
+                                                 ObjectProvider<com.datalabel.repository.JobRepository> jobRepo) throws Exception {
         RequestMatcher mcp = new OrRequestMatcher(
                 new AntPathRequestMatcher("/sse"), new AntPathRequestMatcher("/sse/**"),
                 new AntPathRequestMatcher("/mcp"), new AntPathRequestMatcher("/mcp/**"));
@@ -117,7 +123,10 @@ public class OidcSecurityConfig {
                         .csrfTokenRequestHandler(csrfHandler)
                         // MCP clients can't fetch a CSRF token; the session cookie is
                         // SameSite=Lax and the endpoints are admin-only.
-                        .ignoringRequestMatchers(mcp))
+                        .ignoringRequestMatchers(mcp)
+                        // Service callers authenticate with a bearer token, never a cookie, so there is
+                        // nothing for a cross-site request to ride on. An invalid token is refused (401) anyway.
+                        .ignoringRequestMatchers(OidcSecurityConfig::bearerApiToken))
                 .authorizeHttpRequests(a -> a
                         .requestMatchers("/actuator/health", "/actuator/health/**", "/error").permitAll()
                         .requestMatchers(FORM_LOGIN_PATH).permitAll()
@@ -136,7 +145,7 @@ public class OidcSecurityConfig {
         // Bearer API tokens for service callers (read-only, one job each); see ApiTokenFilter.
         ApiTokens tokens = apiTokens.getIfAvailable();
         if (tokens != null) {
-            http.addFilterBefore(new ApiTokenFilter(tokens),
+            http.addFilterBefore(new ApiTokenFilter(tokens, jobRepo.getIfAvailable()),
                     org.springframework.security.web.authentication.AnonymousAuthenticationFilter.class);
         }
 

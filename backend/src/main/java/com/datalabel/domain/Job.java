@@ -94,6 +94,11 @@ public class Job {
     @Column(name = "created_by")
     private Long createdBy;
 
+    /** The service API token that created this job, if any; set by the server, never from a request body. */
+    @com.fasterxml.jackson.annotation.JsonProperty(access = com.fasterxml.jackson.annotation.JsonProperty.Access.READ_ONLY)
+    @Column(name = "created_by_token_id")
+    private Long createdByTokenId;
+
     @Column(name = "created_at", insertable = false, updatable = false)
     private Instant createdAt;
 }
