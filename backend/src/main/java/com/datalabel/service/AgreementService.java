@@ -62,13 +62,15 @@ public class AgreementService {
         out.put("completedUnits", completed);
         out.put("meanPairwiseAgreement", round(meanAgreement));
         out.put("agreementMethod", "pairwise (template-defined: %s)".formatted(job.getTemplateType()));
-        out.put("workerTrust", trusts.findByJobId(jobId).stream().map(t -> Map.of(
-                "userId", t.getUserId(),
-                "goldAttempts", t.getGoldAttempts(),
-                "goldCorrect", t.getGoldCorrect(),
-                "accuracy", t.getAccuracy(),
-                "status", t.getStatus()
-        )).toList());
+        out.put("workerTrust", trusts.findByJobId(jobId).stream().map(t -> {
+            Map<String, Object> m = new LinkedHashMap<>();
+            m.put("userId", t.getUserId());
+            m.put("goldAttempts", t.getGoldAttempts());
+            m.put("goldCorrect", t.getGoldCorrect());
+            m.put("accuracy", t.getAccuracy());
+            m.put("status", t.getStatus());
+            return m;
+        }).toList());
 
         if (TemplateType.SEARCH_RELEVANCE.equals(job.getTemplateType())) {
             out.put("ndcg", computeNdcg(job, all));
@@ -157,13 +159,13 @@ public class AgreementService {
             if (u == null) continue;
             boolean correct = template.answersEqual(job.getTemplateConfig(), u.getGoldAnswer(), j.getAnswer());
             if (!correct) {
-                mistakes.add(Map.of(
-                        "unitId", u.getId(),
-                        "payload", u.getPayload(),
-                        "yourAnswer", j.getAnswer(),
-                        "goldAnswer", u.getGoldAnswer(),
-                        "explanation", u.getGoldExplanation() == null ? "" : u.getGoldExplanation()
-                ));
+                Map<String, Object> m = new LinkedHashMap<>();
+                m.put("unitId", u.getId());
+                m.put("payload", u.getPayload());
+                m.put("yourAnswer", j.getAnswer());
+                m.put("goldAnswer", u.getGoldAnswer());
+                m.put("explanation", u.getGoldExplanation() == null ? "" : u.getGoldExplanation());
+                mistakes.add(m);
             }
         }
         return mistakes;

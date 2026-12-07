@@ -99,7 +99,8 @@ public class OidcSecurityConfig {
                                                  ObjectProvider<LazyOidcClientRegistrationRepository> repoProvider,
                                                  ObjectProvider<OidcSignInUserService> userServiceProvider,
                                                  ObjectProvider<LocalUserDetailsService> localUsersProvider,
-                                                 PasswordEncoder encoder) throws Exception {
+                                                 PasswordEncoder encoder,
+                                                 ObjectProvider<ApiTokens> apiTokens) throws Exception {
         RequestMatcher mcp = new OrRequestMatcher(
                 new AntPathRequestMatcher("/sse"), new AntPathRequestMatcher("/sse/**"),
                 new AntPathRequestMatcher("/mcp"), new AntPathRequestMatcher("/mcp/**"));
@@ -131,6 +132,13 @@ public class OidcSecurityConfig {
                         .defaultAuthenticationEntryPointFor(new LoginUrlAuthenticationEntryPoint(FORM_LOGIN_PATH),
                                 AntPathRequestMatcher.antMatcher("/**")))
                 .httpBasic(c -> c.disable());
+
+        // Bearer API tokens for service callers (read-only, one job each); see ApiTokenFilter.
+        ApiTokens tokens = apiTokens.getIfAvailable();
+        if (tokens != null) {
+            http.addFilterBefore(new ApiTokenFilter(tokens),
+                    org.springframework.security.web.authentication.AnonymousAuthenticationFilter.class);
+        }
 
         if (mode.oidc()) {
             LazyOidcClientRegistrationRepository repo = repoProvider.getObject();
