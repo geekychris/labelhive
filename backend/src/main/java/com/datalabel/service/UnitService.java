@@ -37,7 +37,14 @@ public class UnitService {
 
         var template = templates.get(job.getTemplateType());
         List<Unit> created = new ArrayList<>();
+        java.util.Set<String> seen = new java.util.HashSet<>();
         for (JsonNode item : arr) {
+            String ext = item.path("externalId").asText(null);
+            if (ext != null && !ext.isBlank()
+                    && (!seen.add(ext) || !units.findByJobIdAndExternalIdIn(jobId, List.of(ext)).isEmpty())) {
+                throw new IllegalArgumentException("duplicate externalId '" + ext
+                        + "' in this job; externalIds must be unique per job (use POST /units/bulk to upsert by externalId)");
+            }
             JsonNode payload = item.has("payload") ? item.get("payload") : item;
             JsonNode gold = item.has("goldAnswer") ? item.get("goldAnswer") : null;
             String externalId = item.path("externalId").asText(null);

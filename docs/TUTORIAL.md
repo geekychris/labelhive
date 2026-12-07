@@ -448,6 +448,8 @@ curl -H "Authorization: Bearer $LH_TOKEN" -H 'Content-Type: application/json' -X
 curl -H "Authorization: Bearer $LH_TOKEN" "$LH/api/jobs/42/results?limit=500"
 ```
 
+**`externalId` is unique within a job** (V11). The plain `POST /api/jobs/{id}/units` upload now answers `400` with `duplicate externalId '…'` if an id already exists in the job or repeats inside the file, instead of a database error; units without an `externalId` are unaffected. Use `/units/bulk` to upsert by id.
+
 Re-posting the same body reports `unchanged` and creates nothing. Results carry the consensus, agreement and gold outcome per `externalId`.
 
 ## 8. Quality knobs — what to tune when

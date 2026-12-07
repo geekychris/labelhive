@@ -91,4 +91,17 @@ class UnitBulkImportTest {
         var out = svc.bulkImport(job.getId(), r.j(body(item("d", "x"), item("d", "x"))));
         assertThat(out).containsEntry("created", 1).containsEntry("unchanged", 1);
     }
+
+    @Test void legacyUploadRejectsAnExternalIdAlreadyInTheJobWithAClearMessage() {
+        svc.upload(job.getId(), r.j("[{\"externalId\":\"dup\",\"payload\":{\"text\":\"a\"}}]"));
+        assertThatThrownBy(() -> svc.upload(job.getId(), r.j("[{\"externalId\":\"dup\",\"payload\":{\"text\":\"b\"}}]")))
+                .isInstanceOf(IllegalArgumentException.class).hasMessageContaining("duplicate externalId 'dup'");
+    }
+
+    @Test void legacyUploadRejectsDuplicatesInsideOneFileButAllowsMissingIds() {
+        assertThatThrownBy(() -> svc.upload(job.getId(), r.j("[{\"externalId\":\"x\",\"payload\":{}},{\"externalId\":\"x\",\"payload\":{}}]")))
+                .isInstanceOf(IllegalArgumentException.class).hasMessageContaining("duplicate externalId");
+        var ok = svc.upload(job.getId(), r.j("[{\"payload\":{\"text\":\"a\"}},{\"payload\":{\"text\":\"b\"}}]"));
+        assertThat(ok).hasSize(2);
+    }
 }
