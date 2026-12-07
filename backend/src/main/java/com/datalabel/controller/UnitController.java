@@ -1,5 +1,7 @@
 package com.datalabel.controller;
 
+import org.springframework.http.HttpStatus;
+import org.springframework.web.server.ResponseStatusException;
 import com.datalabel.domain.AppUser;
 import com.datalabel.domain.Judgment;
 import com.datalabel.domain.Unit;
@@ -55,8 +57,10 @@ public class UnitController {
     }
 
     @GetMapping("/{unitId}")
-    public AdminUnitDto get(@PathVariable Long unitId) {
+    public AdminUnitDto get(@PathVariable Long jobId, @PathVariable Long unitId) {
         Unit u = units.get(unitId);
+        // A job-scoped API token is checked against the path's job id, so the unit must belong to that job.
+        if (!jobId.equals(u.getJobId())) throw new ResponseStatusException(HttpStatus.NOT_FOUND);
         String name = u.getPromotedByUserId() == null ? null
                 : users.findById(u.getPromotedByUserId()).map(AppUser::getUsername).orElse(null);
         return AdminUnitDto.from(u, name);

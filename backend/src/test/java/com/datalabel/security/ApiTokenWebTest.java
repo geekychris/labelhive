@@ -27,8 +27,8 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 @Import({OidcSecurityConfig.class, CurrentUser.class, ApiTokens.class})
 class ApiTokenWebTest {
 
-    static final String GOOD = "lh_goodtoken";
-    static final String REVOKED = "lh_revokedtoken";
+    static final String GOOD = "lh_" + java.util.UUID.randomUUID();
+    static final String REVOKED = "lh_" + java.util.UUID.randomUUID();
 
     @Autowired MockMvc mvc;
     @MockitoBean ApiTokenRepository repo;
