@@ -4,7 +4,7 @@ import jakarta.persistence.*;
 import lombok.*;
 import java.time.Instant;
 
-/** A bearer token for service callers. Only the SHA-256 hash is stored; scoped to one job, read-only. */
+/** A bearer token for service callers. Only the SHA-256 hash is stored; JOB_READ tokens are scoped to one job and read-only; SERVICE tokens create and drive their own jobs. */
 @Entity
 @Table(name = "api_token")
 @Getter @Setter @NoArgsConstructor @AllArgsConstructor @Builder
@@ -18,14 +18,22 @@ public class ApiToken {
     @Column(name = "token_hash", nullable = false, unique = true, length = 64)
     private String tokenHash;
 
-    @Column(name = "job_id", nullable = false)
+    /** The one job a {@code JOB_READ} token reads; null for a {@code SERVICE} token. */
+    @Column(name = "job_id")
     private Long jobId;
+
+    @Enumerated(EnumType.STRING)
+    @Column(nullable = false, length = 16)
+    @Builder.Default
+    private ApiTokenScope scope = ApiTokenScope.JOB_READ;
 
     @Column(name = "created_at", nullable = false, updatable = false, insertable = false)
     private Instant createdAt;
 
     @Column(name = "revoked_at")
     private Instant revokedAt;
+
+    public boolean isService() { return scope == ApiTokenScope.SERVICE; }
 
     public boolean isRevoked() { return revokedAt != null; }
 }

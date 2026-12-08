@@ -16,6 +16,8 @@ public interface UnitRepository extends JpaRepository<Unit, Long> {
 
     List<Unit> findByJobId(Long jobId);
 
+    List<Unit> findByJobIdAndExternalIdIn(Long jobId, java.util.Collection<String> externalIds);
+
     List<Unit> findByJobIdAndStatus(Long jobId, UnitStatus status);
 
     /**

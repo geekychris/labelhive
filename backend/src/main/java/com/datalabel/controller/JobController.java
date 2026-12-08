@@ -19,11 +19,14 @@ public class JobController {
     private final UnitService units;
     private final ExportService exporter;
     private final CurrentUser currentUser;
+    private final com.datalabel.service.ResultsService results;
 
     public JobController(JobService jobs, UnitService units,
-                         ExportService exporter, CurrentUser currentUser) {
+                         ExportService exporter, CurrentUser currentUser,
+                         com.datalabel.service.ResultsService results) {
         this.jobs = jobs; this.units = units;
         this.exporter = exporter; this.currentUser = currentUser;
+        this.results = results;
     }
 
     @GetMapping
@@ -41,8 +44,17 @@ public class JobController {
 
     @PostMapping
     public Job create(@RequestBody Job job, HttpServletRequest req) {
-        var me = currentUser.require(req);
-        job.setCreatedBy(me.getId());
+        var auth = org.springframework.security.core.context.SecurityContextHolder.getContext().getAuthentication();
+        if (auth instanceof com.datalabel.security.ApiTokenAuthentication t) {
+            // A service token creates the job and is the only token allowed to drive it afterwards.
+            job.setCreatedBy(null);
+            job.setCreatedByTokenId(t.tokenId());
+        } else {
+            var me = currentUser.require(req);
+            job.setCreatedBy(me.getId());
+            job.setCreatedByTokenId(null);
+        }
+        job.setId(null);
         return jobs.create(job);
     }
 
@@ -53,6 +65,17 @@ public class JobController {
 
     @DeleteMapping("/{id}")
     public void delete(@PathVariable Long id) { jobs.delete(id); }
+
+    /**
+     * Consensus labels, agreement and gold accuracy per item, without worker identities.
+     * Query: {@code after} (cursor from {@code nextCursor}) and {@code limit} (default 500, max 2000).
+     */
+    @GetMapping("/{id}/results")
+    public Map<String, Object> results(@PathVariable Long id,
+                                       @RequestParam(required = false) Long after,
+                                       @RequestParam(required = false) Integer limit) {
+        return results.results(id, after, limit);
+    }
 
     /** Bulk export of a job's labeled data — units with all judgments. */
     @GetMapping("/{id}/export")

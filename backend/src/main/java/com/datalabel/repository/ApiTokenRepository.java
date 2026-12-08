@@ -9,4 +9,5 @@ import java.util.Optional;
 public interface ApiTokenRepository extends JpaRepository<ApiToken, Long> {
     Optional<ApiToken> findByTokenHash(String tokenHash);
     List<ApiToken> findByJobId(Long jobId);
+    List<ApiToken> findByScope(com.datalabel.domain.ApiTokenScope scope);
 }

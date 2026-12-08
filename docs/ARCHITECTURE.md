@@ -35,6 +35,17 @@ Six core entities — `app_user`, `job`, `unit`, `judgment`, `worker_trust`,
 `unit_concern`. See the JPA classes in
 `backend/src/main/java/com/datalabel/domain/`.
 
+### Integration endpoints (service callers)
+
+* `POST /api/jobs/{id}/units/bulk`: idempotent import keyed by `externalId` (unique per job since migration V11). Body
+  `{"units":[{"externalId","payload","goldAnswer"?,"goldExplanation"?,"exemplar"?}]}`, at most 5000. Response
+  `{created, updated, unchanged, locked, errors:[{index, externalId, message}]}`. A unit that already has judgments is `locked`:
+  its content is never changed under workers. A bad row is an error entry; the others are applied.
+* `GET /api/jobs/{id}/results?after=&limit=`: `{progress, summary:{meanAgreement, goldAccuracy, completed}, items:[{externalId,
+  status, judgmentCount, consensus, agreement, gold, goldCorrect}], nextCursor}`. Consensus is the template's `aggregate`. No worker
+  names or ids (unlike `/export`).
+* `POST /api/tokens`: `SERVICE` tokens (see [AUTH.md](AUTH.md)). MCP tools `bulkImportUnits` and `getResults` mirror the two routes.
+
 ## Templates / SDK
 
 Annotation types are pluggable via `LabelingTemplate`

@@ -1,12 +1,13 @@
 package com.datalabel.security;
 
 import com.datalabel.domain.ApiToken;
+import com.datalabel.domain.ApiTokenScope;
+import com.datalabel.repository.JobRepository;
 import jakarta.servlet.FilterChain;
 import jakarta.servlet.ServletException;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
-import org.springframework.security.authentication.AbstractAuthenticationToken;
-import org.springframework.security.core.authority.AuthorityUtils;
+import org.springframework.security.core.context.SecurityContext;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.web.filter.OncePerRequestFilter;
 
@@ -16,27 +17,24 @@ import java.util.regex.Pattern;
 
 /**
  * Bearer-token sign-in for service callers. A request with {@code Authorization: Bearer lh_...}
- * must carry a valid, unrevoked token (else 401). A token is read-only (GET) and limited to
- * {@code /api/jobs/{its job}} and below, except the task feed and token admin (else 403). It never creates a session.
+ * must carry a valid, unrevoked token (else 401); it never creates a session.
+ * <ul>
+ *   <li>{@code JOB_READ}: GET only, under {@code /api/jobs/{its job}}, except the task feed and token admin.</li>
+ *   <li>{@code SERVICE}: {@code POST /api/jobs}, and on a job <em>that token created</em>: read the job, its units and
+ *       results, and bulk-import units. Nothing else (no tasks, tokens, users, admin, clone, update, delete, export).</li>
+ * </ul>
+ * Anything else is 403.
  */
 public class ApiTokenFilter extends OncePerRequestFilter {
     private static final Pattern JOB_PATH = Pattern.compile("^/api/jobs/(\\d+)(/.*)?$");
+    private static final Pattern UNIT_PATH = Pattern.compile("^/units/\\d+$");
 
     private final ApiTokens tokens;
+    private final JobRepository jobs;
 
-    public ApiTokenFilter(ApiTokens tokens) { this.tokens = tokens; }
+    public ApiTokenFilter(ApiTokens tokens) { this(tokens, null); }
 
-    /** Authentication for a token: carries the token's job and the ADMIN role the read-only routes need. */
-    static final class TokenAuthentication extends AbstractAuthenticationToken {
-        private final ApiToken token;
-        TokenAuthentication(ApiToken token) {
-            super(AuthorityUtils.createAuthorityList("ROLE_ADMIN"));
-            this.token = token;
-            setAuthenticated(true);
-        }
-        @Override public Object getCredentials() { return ""; }
-        @Override public Object getPrincipal() { return "api-token:" + token.getId(); }
-    }
+    public ApiTokenFilter(ApiTokens tokens, JobRepository jobs) { this.tokens = tokens; this.jobs = jobs; }
 
     @Override
     protected void doFilterInternal(HttpServletRequest req, HttpServletResponse res, FilterChain chain)
@@ -56,20 +54,46 @@ public class ApiTokenFilter extends OncePerRequestFilter {
             res.sendError(HttpServletResponse.SC_FORBIDDEN);
             return;
         }
-        SecurityContextHolder.getContext().setAuthentication(new TokenAuthentication(t));
-        chain.doFilter(req, res);
+        // A fresh context, never the one the holder already has: that object can be the signed-in session's stored
+        // context, and setting the token on it would save the token's authority into the browser session.
+        SecurityContext previous = SecurityContextHolder.getContext();
+        SecurityContext ctx = SecurityContextHolder.createEmptyContext();
+        ctx.setAuthentication(new ApiTokenAuthentication(t));
+        SecurityContextHolder.setContext(ctx);
+        try {
+            chain.doFilter(req, res);
+        } finally {
+            SecurityContextHolder.setContext(previous);
+        }
     }
 
     private static boolean under(String rest, String prefix) {
         return rest.equals(prefix) || rest.startsWith(prefix + "/");
     }
 
-    private static boolean allowed(ApiToken t, HttpServletRequest req) {
-        if (!"GET".equals(req.getMethod())) return false;
+    private boolean allowed(ApiToken t, HttpServletRequest req) {
         String path = req.getRequestURI().substring(req.getContextPath().length());
+        String method = req.getMethod();
+        if (t.getScope() == ApiTokenScope.SERVICE) return serviceAllowed(t, method, path);
+        if (!"GET".equals(method) || t.getJobId() == null) return false;
         Matcher m = JOB_PATH.matcher(path);
         if (!m.matches() || !t.getJobId().toString().equals(m.group(1))) return false;
         String rest = m.group(2);
         return rest == null || !(under(rest, "/tasks") || under(rest, "/tokens"));
+    }
+
+    private boolean serviceAllowed(ApiToken t, String method, String path) {
+        if ("POST".equals(method) && path.matches("^/api/jobs/?$")) return true;
+        Matcher m = JOB_PATH.matcher(path);
+        if (!m.matches()) return false;
+        String rest = m.group(2) == null ? "" : m.group(2);
+        if (rest.endsWith("/") && rest.length() > 1) rest = rest.substring(0, rest.length() - 1);
+        boolean route =
+                ("GET".equals(method) && (rest.isEmpty() || rest.equals("/units") || rest.equals("/results")
+                        || UNIT_PATH.matcher(rest).matches()))
+                || ("POST".equals(method) && rest.equals("/units/bulk"));
+        if (!route || jobs == null) return false;
+        long jobId = Long.parseLong(m.group(1));
+        return jobs.findById(jobId).map(j -> t.getId() != null && t.getId().equals(j.getCreatedByTokenId())).orElse(false);
     }
 }

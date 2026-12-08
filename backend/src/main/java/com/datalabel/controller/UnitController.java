@@ -56,6 +56,16 @@ public class UnitController {
         return units.upload(jobId, body).stream().map(AdminUnitDto::from).toList();
     }
 
+    /**
+     * Idempotent import keyed by {@code externalId}. Body: {@code {"units":[{"externalId","payload",
+     * "goldAnswer"?,"goldExplanation"?,"exemplar"?}]}}, at most {@value UnitService#BULK_LIMIT} items.
+     * Re-posting the same items changes nothing. A bad row is reported in {@code errors}; the rest are applied.
+     */
+    @PostMapping("/bulk")
+    public Map<String, Object> bulk(@PathVariable Long jobId, @RequestBody JsonNode body) {
+        return units.bulkImport(jobId, body);
+    }
+
     @GetMapping("/{unitId}")
     public AdminUnitDto get(@PathVariable Long jobId, @PathVariable Long unitId) {
         Unit u = units.get(unitId);

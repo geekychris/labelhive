@@ -10,6 +10,7 @@ import com.datalabel.service.AgreementService;
 import com.datalabel.service.ExportService;
 import com.datalabel.service.JobService;
 import com.datalabel.service.JudgmentService;
+import com.datalabel.service.ResultsService;
 import com.datalabel.service.TaskFeedService;
 import com.datalabel.service.UnitService;
 import com.fasterxml.jackson.databind.JsonNode;
@@ -38,11 +39,13 @@ public class DataLabelTools {
     private final ExportService exporter;
     private final TemplateRegistry templates;
     private final AppUserRepository users;
+    private final ResultsService results;
 
     public DataLabelTools(JobService jobs, UnitService units, TaskFeedService feed,
                           JudgmentService judgments, AgreementService agreement,
                           ExportService exporter, TemplateRegistry templates,
-                          AppUserRepository users) {
+                          AppUserRepository users, ResultsService results) {
+        this.results = results;
         this.jobs = jobs; this.units = units; this.feed = feed;
         this.judgments = judgments; this.agreement = agreement;
         this.exporter = exporter; this.templates = templates; this.users = users;
@@ -111,6 +114,19 @@ public class DataLabelTools {
     public List<Unit> uploadUnits(@ToolParam(description = "Job id") Long jobId,
                                   @ToolParam(description = "Array of unit objects") JsonNode unitsBody) {
         return units.upload(jobId, unitsBody);
+    }
+
+    @Tool(description = "Idempotent import of units keyed by externalId (max 5000). Each unit: {externalId, payload, goldAnswer?, goldExplanation?}. Re-importing is safe: returns created/updated/unchanged/locked counts and per-row errors.")
+    public Map<String, Object> bulkImportUnits(@ToolParam(description = "Job id") Long jobId,
+                                               @ToolParam(description = "Array of unit objects, or {units:[...]}") JsonNode unitsBody) {
+        return units.bulkImport(jobId, unitsBody);
+    }
+
+    @Tool(description = "Per-item consensus label, agreement and gold outcome, plus job progress and gold accuracy. No worker identities. Page with 'after' = nextCursor.")
+    public Map<String, Object> getResults(@ToolParam(description = "Job id") Long jobId,
+                                          @ToolParam(description = "Cursor from a previous page", required = false) Long after,
+                                          @ToolParam(description = "Page size, default 500", required = false) Integer limit) {
+        return results.results(jobId, after, limit);
     }
 
     @Tool(description = "Validate a dataset against a template's schema before uploading. Returns per-row errors.")
