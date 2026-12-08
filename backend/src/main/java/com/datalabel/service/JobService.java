@@ -28,7 +28,9 @@ public class JobService {
 
     public Job create(Job job) {
         templates.get(job.getTemplateType()).validateConfig(job.getTemplateConfig());
-        if (job.getGoldCadence() <= 0) job.setGoldCadence(3);
+        // Omitted -> 3. An explicit 0 is a "light" job (no gold mixed in, none needed to start).
+        if (job.getGoldCadence() == null) job.setGoldCadence(3);
+        else if (job.getGoldCadence() < 0) throw new IllegalArgumentException("goldCadence must be >= 0 (0 = no gold)");
         if (job.getTasksPerPage() <= 0) job.setTasksPerPage(1);
         if (job.getEndOfWorkMessage() == null) job.setEndOfWorkMessage(EndOfWorkMessage.COME_BACK_LATER);
         if (job.getMinJudgments() <= 0) job.setMinJudgments(3);
@@ -54,7 +56,10 @@ public class JobService {
         if (patch.getDescription() != null) j.setDescription(patch.getDescription());
         if (patch.getDisplayTemplate() != null) j.setDisplayTemplate(patch.getDisplayTemplate());
         if (patch.getTemplateConfig() != null) j.setTemplateConfig(patch.getTemplateConfig());
-        if (patch.getGoldCadence() > 0) j.setGoldCadence(patch.getGoldCadence());
+        if (patch.getGoldCadence() != null) {
+            if (patch.getGoldCadence() < 0) throw new IllegalArgumentException("goldCadence must be >= 0 (0 = no gold)");
+            j.setGoldCadence(patch.getGoldCadence());
+        }
         if (patch.getTasksPerPage() > 0) j.setTasksPerPage(patch.getTasksPerPage());
         if (patch.getEndOfWorkMessage() != null) j.setEndOfWorkMessage(patch.getEndOfWorkMessage());
         if (patch.getMinJudgments() > 0) j.setMinJudgments(patch.getMinJudgments());

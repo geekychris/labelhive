@@ -40,11 +40,19 @@ public class JudgmentService {
 
     @Transactional
     public Judgment submit(Long unitId, Long userId, JsonNode answer, Integer timeMs) {
+        // Serialise answers/archives of one unit: the checks below (archived? already answered?) must see
+        // the committed state. Taken before the unit is read so the read is fresh.
+        units.lockForUpdate(unitId);
         Unit unit = units.findById(unitId).orElseThrow();
         Job job = jobs.findById(unit.getJobId()).orElseThrow();
         LabelingTemplate template = templates.get(job.getTemplateType());
 
-        template.validateAnswer(job.getTemplateConfig(), answer);
+        if (unit.getStatus() == UnitStatus.ARCHIVED) throw new IllegalStateException("unit is archived");
+        boolean light = job.getGoldCadence() != null && job.getGoldCadence() == 0;
+        if (light && unit.getStatus() == UnitStatus.COMPLETED && !unit.isGold())
+            throw new IllegalStateException("unit already answered");
+
+        template.validateAnswerForUnit(job.getTemplateConfig(), unit.getPayload(), answer);
 
         if (judgments.findByUnitIdAndUserId(unitId, userId).isPresent())
             throw new IllegalStateException("already judged");
@@ -54,8 +62,13 @@ public class JudgmentService {
                 ? template.answersEqual(job.getTemplateConfig(), unit.getGoldAnswer(), answer)
                 : null;
 
+        // Commit-ordered per-job sequence (see V12); holds the job row lock until this transaction commits.
+        Long seq = null;
+        if (jobs.bumpJudgmentSeq(job.getId()) > 0) seq = jobs.currentJudgmentSeq(job.getId());
+
         Judgment j = Judgment.builder()
                 .unitId(unitId).userId(userId)
+                .jobId(job.getId()).seq(seq)
                 .answer(answer).timeMs(timeMs)
                 .wasGold(wasGold)
                 .goldCorrect(goldCorrect)

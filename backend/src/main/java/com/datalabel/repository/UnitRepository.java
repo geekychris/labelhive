@@ -10,6 +10,16 @@ import java.util.List;
 
 public interface UnitRepository extends JpaRepository<Unit, Long> {
 
+    /** Row lock (held to commit) so concurrent answers/archives of one unit serialise. Result is ignored. */
+    @Query(value = "select id from unit where id = :id for update", nativeQuery = true)
+    List<Long> lockForUpdate(@Param("id") Long id);
+
+    /** Bulk status flip that never rewrites other columns (safe next to concurrent answers). Returns rows changed. */
+    @org.springframework.data.jpa.repository.Modifying(clearAutomatically = true)
+    @Query("update Unit u set u.status = com.datalabel.domain.UnitStatus.ARCHIVED "
+            + "where u.jobId = :jobId and u.id in :ids and u.status <> com.datalabel.domain.UnitStatus.ARCHIVED")
+    int archiveByIds(@Param("jobId") Long jobId, @Param("ids") java.util.Collection<Long> ids);
+
     long countByJobId(Long jobId);
 
     long countByJobIdAndGoldAnswerIsNotNull(Long jobId);

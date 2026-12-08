@@ -69,12 +69,12 @@ export function JobSettingsPanel({ job, samplePayload }: { job: Job; samplePaylo
       <div className="p-5 space-y-6">
         <Group title="Worker feed">
           <Field label="Gold cadence">
-            <input type="number" min={1} className="rounded border border-slate-300 p-2 text-sm w-28"
+            <input type="number" min={0} className="rounded border border-slate-300 p-2 text-sm w-28"
                    value={draft.goldCadence ?? 3}
                    onChange={e => set('goldCadence', +e.target.value as any)} />
             <p className="text-xs text-slate-500 mt-1">
               1 gold mixed in per N non-gold tasks. <b>3</b> ≈ 25% gold; <b>4</b> ≈ 20% gold.
-              The worker can't tell which is which.
+              The worker can't tell which is which. <b>0</b> = no gold at all (a light job).
             </p>
           </Field>
           <Field label="Tasks per page">

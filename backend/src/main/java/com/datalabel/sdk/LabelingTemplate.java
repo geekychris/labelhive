@@ -110,4 +110,19 @@ public interface LabelingTemplate {
     default JsonNode payloadSchema() {
         return PayloadSchema.empty();
     }
+
+    /**
+     * Validates an answer against the unit it is for. Templates whose answers depend on per-item data
+     * (e.g. candidate ids that differ per unit) override this; the default ignores the payload.
+     */
+    default void validateAnswerForUnit(JsonNode config, JsonNode payload, JsonNode answer) {
+        validateAnswer(config, answer);
+    }
+
+    /**
+     * Validates a unit's payload when it is uploaded. Default: accept anything (existing templates are lenient).
+     * Throws {@link IllegalArgumentException} for a payload the renderer could not show.
+     */
+    default void validatePayload(JsonNode config, JsonNode payload) {
+    }
 }

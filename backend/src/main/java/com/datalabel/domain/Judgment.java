@@ -18,6 +18,14 @@ public class Judgment {
     @Column(name = "unit_id", nullable = false)
     private Long unitId;
 
+    /** Denormalised from the unit; with {@link #seq} it forms the incremental-results cursor. Null on pre-V12 rows written by an old pod. */
+    @Column(name = "job_id")
+    private Long jobId;
+
+    /** Per-job, commit-ordered sequence number (see V12); null when not assigned. */
+    @Column(name = "seq")
+    private Long seq;
+
     @Column(name = "user_id", nullable = false)
     private Long userId;
 

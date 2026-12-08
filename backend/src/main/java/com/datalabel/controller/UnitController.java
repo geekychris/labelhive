@@ -66,6 +66,15 @@ public class UnitController {
         return units.bulkImport(jobId, body);
     }
 
+    /**
+     * Archive units by {@code externalId} so workers no longer get them. Body: {@code {"externalIds":[...]}},
+     * at most {@value UnitService#BULK_LIMIT}. Idempotent.
+     */
+    @PostMapping("/archive")
+    public Map<String, Object> archive(@PathVariable Long jobId, @RequestBody JsonNode body) {
+        return units.archiveByExternalIds(jobId, body);
+    }
+
     @GetMapping("/{unitId}")
     public AdminUnitDto get(@PathVariable Long jobId, @PathVariable Long unitId) {
         Unit u = units.get(unitId);

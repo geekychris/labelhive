@@ -50,6 +50,9 @@ class LabelHive:
     user:
         Username (or numeric id) used in the ``X-User-Id`` header. Required for
         endpoints that resolve identity from the header (debug-auth profile).
+    token:
+        Optional service/read-only API token (``lh_...``), sent as ``Authorization: Bearer``. This is how a
+        service talks to a deployed instance (see docs/AUTH.md).
     session_cookie:
         Optional ``JSESSIONID`` cookie value (not enough for a deployed OIDC
         instance yet: writes also need the CSRF token, and the site proxy its
@@ -64,12 +67,15 @@ class LabelHive:
         *,
         user: Optional[str] = None,
         session_cookie: Optional[str] = None,
+        token: Optional[str] = None,
         timeout: float = 30.0,
     ):
         self._base = base_url.rstrip("/") + "/"
         headers = {"Content-Type": "application/json"}
         if user is not None:
             headers["X-User-Id"] = str(user)
+        if token is not None:
+            headers["Authorization"] = f"Bearer {token}"
         cookies = {"JSESSIONID": session_cookie} if session_cookie else {}
         self._client = httpx.Client(headers=headers, cookies=cookies, timeout=timeout)
 
@@ -185,6 +191,48 @@ class LabelHive:
 
     def upload_units(self, job_id: int, units: Iterable[Mapping[str, Any]]) -> list[dict]:
         return self._do("POST", f"/api/jobs/{job_id}/units", json_body=list(units))
+
+    def bulk_import_units(self, job_id: int, units: Iterable[Mapping[str, Any]]) -> dict:
+        """Idempotent import keyed by ``externalId`` (max 5000). Re-posting changes nothing.
+
+        Returns ``{created, updated, unchanged, locked, errors}``."""
+        return self._do("POST", f"/api/jobs/{job_id}/units/bulk", json_body={"units": list(units)})
+
+    def archive_units(self, job_id: int, external_ids: Iterable[str]) -> dict:
+        """Stop serving items to workers, by the external ids you imported them with (max 5000; idempotent).
+
+        Existing judgments are kept. Returns ``{archived, alreadyArchived, notFound}``."""
+        return self._do("POST", f"/api/jobs/{job_id}/units/archive", json_body={"externalIds": list(external_ids)})
+
+    # ------------------------------------------------------------- results
+
+    def results(self, job_id: int, *, after: Optional[int] = None, limit: Optional[int] = None) -> dict:
+        """Per-item consensus report (``GET /results``)."""
+        q = [f"{k}={v}" for k, v in (("after", after), ("limit", limit)) if v is not None]
+        return self._do("GET", f"/api/jobs/{job_id}/results" + ("?" + "&".join(q) if q else ""))
+
+    def judgments_since(self, job_id: int, since: str = "", *, limit: Optional[int] = None) -> dict:
+        """One page of the incremental judgment feed: ``{judgments: [...], next_cursor}``.
+
+        Pass ``""`` the first time, then the previous ``next_cursor``. Every judgment is returned exactly once.
+        Each row has ``cursor, judgment_id, unit_id, external_id, answer, worker_sub, worker_username,
+        was_gold, created_at``. Works with a read-only token."""
+        path = f"/api/jobs/{job_id}/results?since={since}"
+        if limit is not None:
+            path += f"&limit={limit}"
+        return self._do("GET", path)
+
+    def iter_judgments(self, job_id: int, since: str = "", *, page_size: int = 500):
+        """Yield every judgment after ``since`` until caught up. To keep a cursor between runs, call
+        :meth:`judgments_since` yourself and store each page's ``next_cursor``."""
+        cursor = since
+        while True:
+            page = self.judgments_since(job_id, cursor, limit=page_size)
+            for row in page["judgments"]:
+                yield row
+            if not page["judgments"]:
+                return
+            cursor = page["next_cursor"]
 
     # --------------------------------------------------------- worker feed
 
