@@ -23,7 +23,8 @@
   row lock (`bumpJudgmentSeq`) and inserts the judgment, as the last writes before commit. The job lock is held for those two
   statements, not for the whole request. Lock order is unit then job everywhere (tombstones too). "Job finished" detection is an
   `exists` query, not a scan of OPEN units. Auto-promotion now runs on the in-memory answer list before the insert, and fills
-  `promotedFromJudgmentId` right after it.
+  `promotedFromJudgmentId` right after it. That one single-row `units.save` (PROMOTED answers only) therefore runs after the job
+  lock is taken; the unit row is already locked by this transaction, so it cannot deadlock, but it is a write after the seq bump.
 - **Worker identity.** `/results?since=` rows carry an opaque per-job pseudonym `worker`; `worker_sub`/`worker_username` only for
   admin sessions and tokens created with `includeWorkerIdentity=true` (docs/AUTH.md). AmiWest's token must set the flag.
   `/export` is still denied to SERVICE tokens; consensus `/results` is unchanged.
