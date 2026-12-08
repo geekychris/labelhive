@@ -36,6 +36,9 @@ server:
         http-only: true
 
 datalabel:
+  # Key for the results feed's per-job worker pseudonyms. Blank = generated once and kept in the database.
+  feed:
+    pseudonym-secret: ${LABELHIVE_FEED_SECRET:}
   # Email (README, "Email"): invites to a job, and a notice when a job is
   # finished. Off unless a host is set. Every value can come from the
   # environment (LABELHIVE_MAIL_HOST, ...). A password, if the server wants

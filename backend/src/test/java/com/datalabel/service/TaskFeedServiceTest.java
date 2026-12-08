@@ -166,4 +166,20 @@ class TaskFeedServiceTest {
         mockNonGoldPool(2000, 0);
         assertThat(svc.nextPageFor(1L, 10L, 4)).isEmpty();
     }
+
+    @Test void lightJobIsServedEvenToAQuarantinedWorker() {
+        when(jobs.findById(1L)).thenReturn(Optional.of(job(0, 4)));
+        WorkerTrust t = new WorkerTrust(); t.setStatus(TrustStatus.QUARANTINED);
+        when(trusts.findByUserIdAndJobId(10L, 1L)).thenReturn(Optional.of(t));
+        mockNonGoldPool(2000, 50);
+        assertThat(svc.nextPageFor(1L, 10L, 4)).hasSize(4);
+        verifyNoInteractions(trusts);
+    }
+
+    @Test void nonLightJobStillQuarantines() {
+        when(jobs.findById(1L)).thenReturn(Optional.of(job(3, 4)));
+        WorkerTrust t = new WorkerTrust(); t.setStatus(TrustStatus.QUARANTINED);
+        when(trusts.findByUserIdAndJobId(10L, 1L)).thenReturn(Optional.of(t));
+        assertThat(svc.nextPageFor(1L, 10L, 4)).isEmpty();
+    }
 }

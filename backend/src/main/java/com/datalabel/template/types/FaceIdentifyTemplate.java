@@ -59,7 +59,7 @@ public class FaceIdentifyTemplate implements LabelingTemplate {
         return PayloadSchema.builder()
                 .description("Face image URLs (loaded by the worker's browser), an optional context image and caption, "
                         + "and up to 8 candidate names that are specific to this item.")
-                .requires("images", "candidates")
+                .requires("images")
                 .example("{\"images\": [\"https://example.test/f1.jpg\", \"https://example.test/f2.jpg\"],"
                                 + " \"contextImage\": \"https://example.test/group.jpg\", \"caption\": \"Birthday 2019\","
                                 + " \"candidates\": [{\"id\": \"p1\", \"name\": \"Ada\"}, {\"id\": \"p2\", \"name\": \"Grace\"}]}",
@@ -191,6 +191,8 @@ public class FaceIdentifyTemplate implements LabelingTemplate {
         if (a.has("skip")) return "s";
         return "?";
     }
+
+    @Override public boolean isSkip(JsonNode a) { return a != null && a.isObject() && a.has("skip"); }
 
     @Override public boolean answersEqual(JsonNode config, JsonNode a, JsonNode b) { return key(a).equals(key(b)); }
 

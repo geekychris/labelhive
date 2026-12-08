@@ -20,6 +20,7 @@ import java.util.Optional;
 import java.util.UUID;
 
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyBoolean;
 import static org.mockito.Mockito.*;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
@@ -51,7 +52,7 @@ class JudgmentFeedWebTest {
         Job theirs = new Job(); theirs.setId(8L); theirs.setCreatedByTokenId(55L);
         when(jobRepo.findById(7L)).thenReturn(Optional.of(mine));
         when(jobRepo.findById(8L)).thenReturn(Optional.of(theirs));
-        when(feed.feed(any(), any(), any())).thenReturn(Map.of("judgments", java.util.List.of(), "next_cursor", "0"));
+        when(feed.feed(any(), any(), any(), anyBoolean())).thenReturn(Map.of("judgments", java.util.List.of(), "next_cursor", "0"));
         when(results.results(any(), any(), any())).thenReturn(Map.of("items", java.util.List.of()));
         when(units.archiveByExternalIds(any(), any())).thenReturn(Map.of("archived", 1));
     }
@@ -61,7 +62,7 @@ class JudgmentFeedWebTest {
     @Test void readOnlyTokenPagesItsOwnJobsFeed() throws Exception {
         mvc.perform(get("/api/jobs/7/results?since=&limit=10").header("Authorization", b(READ)))
                 .andExpect(status().isOk()).andExpect(jsonPath("$.next_cursor").value("0"));
-        verify(feed).feed(7L, "", 10);
+        verify(feed).feed(7L, "", 10, false);
         verifyNoInteractions(results);
     }
     @Test void withoutSinceTheConsensusReportIsServedAsBefore() throws Exception {

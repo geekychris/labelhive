@@ -86,6 +86,7 @@ public class TaskController {
                                       @RequestBody JudgmentSubmission body, HttpServletRequest req) {
         AppUser me = currentUser.require(req);
         var j = judgments.submit(unitId, me.getId(), body.answer(), body.timeMs());
+        if (j.getId() == null) return Map.of("ok", true, "skipped", true); // light-job skip: not a judgment
         return Map.of("ok", true, "judgmentId", j.getId());
     }
 

@@ -54,14 +54,14 @@ public class TaskFeedService {
         if (requestedSize < 1) requestedSize = 1;
         Job job = jobs.findById(jobId).orElseThrow();
 
-        if (isQuarantined(userId, jobId)) return List.of();
-
-        // Light job (goldCadence 0): no gold is mixed in and none is needed, so no gold-gate.
+        // Light job (goldCadence 0): no gold, so no trust score to protect: no quarantine and no gold-gate.
         if (job.getGoldCadence() != null && job.getGoldCadence() == 0) {
             List<Unit> page = new ArrayList<>(units.findRandomUnlabeledNotJudgedBy(jobId, userId, requestedSize));
             Collections.shuffle(page);
             return page;
         }
+
+        if (isQuarantined(userId, jobId)) return List.of();
 
         // Fetch up to `requestedSize` unique candidates from each pool in a single
         // query — avoids the duplicate hazard of N independent single-row picks.

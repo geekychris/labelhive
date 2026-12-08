@@ -23,10 +23,14 @@ class JudgmentFeedServiceTest {
     UnitRepository units = mock(UnitRepository.class);
     AppUserRepository users = mock(AppUserRepository.class);
     List<Judgment> all = new ArrayList<>();
-    JudgmentFeedService svc = new JudgmentFeedService(jobs, judgments, units, users);
+    JudgmentTombstoneRepository tombs = mock(JudgmentTombstoneRepository.class);
+    final byte[] secret = "test-secret".getBytes();
+    WorkerPseudonyms pseudo = new WorkerPseudonyms("test-secret", null);
+    JudgmentFeedService svc = new JudgmentFeedService(jobs, judgments, units, users, tombs, pseudo);
 
     @BeforeEach void setup() throws Exception {
         when(jobs.findById(5L)).thenReturn(Optional.of(new Job()));
+        when(jobs.currentJudgmentSeq(5L)).thenReturn(5L);
         when(judgments.findByJobIdAndSeqGreaterThanOrderBySeqAsc(anyLong(), anyLong(), any(Pageable.class))).thenAnswer(i -> {
             long since = i.getArgument(1); Pageable p = i.getArgument(2);
             return all.stream().filter(j -> j.getSeq() > since).sorted(Comparator.comparing(Judgment::getSeq)).limit(p.getPageSize()).toList();
@@ -74,11 +78,47 @@ class JudgmentFeedServiceTest {
     @Test void unknownJobIsNotFound() {
         assertThatThrownBy(() -> svc.feed(99L, "", null)).isInstanceOf(NoSuchElementException.class);
     }
-    @Test void rowsCarryExternalIdAnswerAndWorkerIdentity() {
+    @Test void rowsCarryOnlyAPseudonymByDefault() {
         var r = rows(svc.feed(5L, "", 2));
-        assertThat(r.get(0)).containsEntry("external_id", "photo-1").containsEntry("worker_sub", "sub-ann")
-                .containsEntry("worker_username", "ann").containsEntry("cursor", "1");
+        assertThat(r.get(0)).containsEntry("external_id", "photo-1").containsEntry("cursor", "1");
         assertThat(r.get(0).get("answer").toString()).contains("skip");
+        assertThat((String) r.get(0).get("worker")).matches("[0-9a-f]{16}");
+        assertThat(r.get(0)).doesNotContainKeys("worker_sub", "worker_username");
+        assertThat(rows(svc.feed(5L, "", 2, false)).get(1)).doesNotContainKeys("worker_sub", "worker_username");
+        verifyNoInteractions(users);   // identity is not even looked up
+    }
+    @Test void identityIsAddedOnlyWhenAllowed() {
+        var r = rows(svc.feed(5L, "", 2, true));
+        assertThat(r.get(0)).containsEntry("worker_sub", "sub-ann").containsEntry("worker_username", "ann")
+                .containsKey("worker");
         assertThat(r.get(1)).containsEntry("worker_sub", "bob").containsEntry("worker_username", "bob");   // local account: username
+    }
+    @Test void pseudonymIsStablePerWorkerAndJobAndDiffersAcrossJobsAndWorkers() {
+        var r = rows(svc.feed(5L, "", 5));
+        assertThat(r.get(0).get("worker")).isEqualTo(r.get(2).get("worker")).isEqualTo(r.get(4).get("worker"));
+        assertThat(r.get(0).get("worker")).isNotEqualTo(r.get(1).get("worker"));
+        assertThat(WorkerPseudonyms.pseudonym(secret, 5L, 1L)).isEqualTo(r.get(0).get("worker"));
+        assertThat(WorkerPseudonyms.pseudonym(secret, 6L, 1L)).isNotEqualTo(r.get(0).get("worker"));
+        assertThat(WorkerPseudonyms.pseudonym("other".getBytes(), 5L, 1L)).isNotEqualTo(r.get(0).get("worker"));
+    }
+    @Test void aCursorAheadOfTheJobIsRejected() {
+        when(jobs.currentJudgmentSeq(5L)).thenReturn(5L);
+        assertThat(rows(svc.feed(5L, "5", null))).isEmpty();
+        assertThatThrownBy(() -> svc.feed(5L, "6", null)).isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("does not belong");
+    }
+    @Test void tombstonesMergeInSeqOrderWithoutAnswerOrWorker() {
+        JudgmentTombstone t = JudgmentTombstone.builder().jobId(5L).seq(3L).judgmentId(55L).unitId(10L).externalId("photo-1").build();
+        all.removeIf(j -> j.getSeq() == 3L);   // judgment 3 was deleted
+        when(tombs.findByJobIdAndSeqGreaterThanOrderBySeqAsc(anyLong(), anyLong(), any(Pageable.class))).thenAnswer(i ->
+                (long) i.getArgument(1) < 3L ? List.of(t) : List.of());
+        var r = rows(svc.feed(5L, "", 10));
+        assertThat(r.stream().map(x -> x.get("cursor"))).containsExactly("1", "2", "3", "4", "5");
+        assertThat(r.get(2)).containsEntry("deleted", true).containsEntry("judgment_id", 55L)
+                .containsEntry("external_id", "photo-1").doesNotContainKeys("answer", "worker", "worker_sub");
+        assertThat(r.get(1)).doesNotContainKey("deleted");
+        var page = svc.feed(5L, "2", 1);   // the limit applies to the merged list
+        assertThat(rows(page)).hasSize(1);
+        assertThat(page.get("next_cursor")).isEqualTo("3");
     }
 }

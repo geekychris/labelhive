@@ -33,8 +33,18 @@ public class GoldPromotionService {
     public void maybePromote(Unit unit, Job job) {
         if (!job.isAutoPromoteToGold()) return;
         if (unit.isGold()) return;
+        maybePromote(unit, job, judgments.findByUnitId(unit.getId()));
+    }
 
-        List<Judgment> js = judgments.findByUnitId(unit.getId());
+    /**
+     * As above, over the given judgments (the unit's judgments including one not inserted yet, so the caller can
+     * insert it as its last write). A judgment without an id cannot be recorded as the promotion source here;
+     * the caller sets {@code promotedFromJudgmentId} once it has the id.
+     */
+    @Transactional
+    public void maybePromote(Unit unit, Job job, List<Judgment> js) {
+        if (!job.isAutoPromoteToGold()) return;
+        if (unit.isGold()) return;
         if (js.size() < job.getMinJudgments()) return;
 
         LabelingTemplate template = templates.get(job.getTemplateType());

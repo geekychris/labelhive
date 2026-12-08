@@ -28,6 +28,11 @@ public interface UnitRepository extends JpaRepository<Unit, Long> {
 
     List<Unit> findByJobIdAndExternalIdIn(Long jobId, java.util.Collection<String> externalIds);
 
+    /** Is any other non-gold unit of the job still OPEN? Existence only: loads no rows or payloads. */
+    @Query(value = "select exists (select 1 from unit where job_id = :jobId and status = 'OPEN' "
+            + "and gold_answer is null and id <> :unitId)", nativeQuery = true)
+    boolean existsOpenNonGoldOtherThan(@Param("jobId") Long jobId, @Param("unitId") Long unitId);
+
     List<Unit> findByJobIdAndStatus(Long jobId, UnitStatus status);
 
     /**
@@ -63,6 +68,10 @@ public interface UnitRepository extends JpaRepository<Unit, Long> {
               and not exists (
                   select 1 from judgment jd
                    where jd.unit_id = u.id and jd.user_id = :userId
+              )
+              and not exists (
+                  select 1 from unit_skip sk
+                   where sk.unit_id = u.id and sk.user_id = :userId
               )
             order by random()
             limit :limit

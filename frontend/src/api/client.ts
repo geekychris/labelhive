@@ -57,6 +57,11 @@ export class UnauthorizedError extends Error {
   constructor() { super('401: not signed in'); }
 }
 
+/** A non-2xx answer. The message keeps the old "<status>: <body>" form; {@link status} lets callers branch on it. */
+export class ApiError extends Error {
+  constructor(public status: number, text: string) { super(`${status}: ${text}`); }
+}
+
 async function http<T>(method: string, url: string, body?: unknown): Promise<T> {
   const headers: Record<string, string> = { 'Content-Type': 'application/json' };
   if (debugUserId) headers['X-User-Id'] = debugUserId;
@@ -77,7 +82,7 @@ async function http<T>(method: string, url: string, body?: unknown): Promise<T> 
   if (res.status === 204) return undefined as T;
   if (!res.ok) {
     const text = await res.text();
-    throw new Error(`${res.status}: ${text}`);
+    throw new ApiError(res.status, text);
   }
   return res.json() as Promise<T>;
 }

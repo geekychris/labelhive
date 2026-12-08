@@ -48,9 +48,14 @@ def main() -> None:
         for _ in range(3):
             page = hive.judgments_since(job_id, cursor, limit=100)
             for j in page["judgments"]:
+                if j.get("deleted"):                          # tombstone: an admin removed that judgment
+                    print(f'{j["external_id"]}: judgment {j["judgment_id"]} was deleted; forget its answer')
+                    continue
                 a = j["answer"]
-                kind = next(iter(a))                          # candidateId | newName | choice | skip
-                print(f'{j["external_id"]}: {kind}={a[kind]} by {j["worker_username"]} at {j["created_at"]}')
+                kind = next(iter(a))                          # candidateId | newName | choice  (skips never arrive)
+                # `worker` is an opaque per-job pseudonym; worker_sub/worker_username only if the token has includeWorkerIdentity
+                who = j.get("worker_username") or j["worker"]
+                print(f'{j["external_id"]}: {kind}={a[kind]} by {who} at {j["created_at"]}')
             cursor = page["next_cursor"]
             time.sleep(5)
 

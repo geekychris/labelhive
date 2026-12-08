@@ -14,7 +14,7 @@ import java.sql.Statement;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
-/** V12 over V11 data (Testcontainers; skipped without Docker, runs in CI): seq backfill, job counter, unique index. */
+/** V12 over V11 data (Testcontainers; skipped without Docker, runs in CI): seq backfill, job counter, unique index, legacy-insert trigger. */
 @EnabledIf(value = "com.datalabel.service.JudgmentSeqMigrationIT#dockerAvailable", disabledReason = "needs Docker")
 class JudgmentSeqMigrationIT {
     static boolean dockerAvailable() { return DockerClientFactory.instance().isDockerAvailable(); }
@@ -51,8 +51,25 @@ class JudgmentSeqMigrationIT {
                 assertThat(counters).containsExactly(3, 1, 0);
                 assertThatThrownBy(() -> s.execute("INSERT INTO judgment (unit_id, user_id, answer, job_id, seq) VALUES (11,2,'{}',1,3)"))
                         .isInstanceOf(SQLException.class).hasMessageContaining("uq_judgment_job_seq");
-                s.execute("INSERT INTO judgment (unit_id, user_id, answer) VALUES (11,2,'{}')");     // an old pod: null seq is allowed
-                s.execute("INSERT INTO judgment (unit_id, user_id, answer) VALUES (20,2,'{}')");     // ... and may repeat
+                // A legacy writer (old code after a rollback): no job_id, no seq. The trigger fills job_id from the unit
+                // and takes the next seq from the job counter.
+                s.execute("INSERT INTO judgment (unit_id, user_id, answer) VALUES (11,2,'{}')");
+                rs = s.executeQuery("SELECT job_id, seq FROM judgment WHERE unit_id = 11 AND user_id = 2");
+                assertThat(rs.next()).isTrue();
+                assertThat(new long[]{rs.getLong(1), rs.getLong(2)}).containsExactly(1, 4);
+                s.execute("INSERT INTO judgment (unit_id, user_id, answer) VALUES (20,2,'{}')");
+                rs = s.executeQuery("SELECT job_id, seq FROM judgment WHERE unit_id = 20 AND user_id = 2");
+                assertThat(rs.next()).isTrue();
+                assertThat(new long[]{rs.getLong(1), rs.getLong(2)}).containsExactly(2, 2);       // per job, not global
+                rs = s.executeQuery("SELECT id, judgment_seq FROM job ORDER BY id");
+                long[] after = new long[3];
+                while (rs.next()) after[(int) rs.getLong(1) - 1] = rs.getLong(2);
+                assertThat(after).containsExactly(4, 2, 0);                                       // counter advanced with the inserts
+                // An explicit seq is left alone (the app sets its own), and the counter does not move.
+                s.execute("INSERT INTO judgment (unit_id, user_id, answer, job_id, seq) VALUES (10,3,'{}',1,5)");
+                rs = s.executeQuery("SELECT judgment_seq FROM job WHERE id = 1");
+                assertThat(rs.next()).isTrue();
+                assertThat(rs.getLong(1)).isEqualTo(4);
             }
         }
     }

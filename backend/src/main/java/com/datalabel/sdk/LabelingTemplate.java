@@ -72,6 +72,12 @@ public interface LabelingTemplate {
      * for boxes. Default delegates to {@link #answersEqual} so nominal types don't
      * need to override.
      */
+    /**
+     * True when {@code answer} means "I skip this item". On a light job (one answer per item, no gold) a skip is not
+     * a judgment: it is remembered per worker, never counted, and never exported. Default: no answer is a skip.
+     */
+    default boolean isSkip(JsonNode answer) { return false; }
+
     default double agreementScore(JsonNode config, JsonNode a, JsonNode b) {
         return answersEqual(config, a, b) ? 1.0 : 0.0;
     }

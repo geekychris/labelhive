@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
 import { api } from '../../api/client';
+import { parseGoldCadence } from '../../api/goldCadence';
 import type { Job, VariantField } from '../../api/types';
 import { VariantConfigForm } from '../../components/VariantConfigForm';
 import { DisplayTemplateEditor } from '../../components/DisplayTemplateEditor';
@@ -41,7 +42,9 @@ export function JobBuilder() {
   const [displayTemplate, setDisplayTemplate] = useState('');
 
   // Step 4
-  const [goldCadence, setGoldCadence] = useState(3);
+  // Kept as text so clearing the box is not read as 0 (= a light job): empty means the default, 3.
+  const [goldCadenceText, setGoldCadenceText] = useState('3');
+  const goldCadence = parseGoldCadence(goldCadenceText);
   const [tasksPerPage, setTasksPerPage] = useState(1);
   const [endOfWorkMessage, setEndOfWorkMessage] = useState<'COME_BACK_LATER' | 'COMPLETE'>('COME_BACK_LATER');
   const [minJudgments, setMinJudgments] = useState(3);
@@ -158,8 +161,8 @@ export function JobBuilder() {
       {step === 3 && (
         <div className="grid grid-cols-2 gap-4">
           <label className="text-sm">Gold cadence
-            <input type="number" min={0} className="w-full rounded border-slate-300 border p-2" value={goldCadence}
-                   onChange={e => setGoldCadence(+e.target.value)} />
+            <input type="number" min={0} className="w-full rounded border-slate-300 border p-2" value={goldCadenceText}
+                   onChange={e => setGoldCadenceText(e.target.value)} />
             <p className="text-xs text-slate-500">
               1 gold mixed in per N non-gold tasks. <b>3</b> ≈ 25% gold;
               <b> 4</b> ≈ 20% gold. Worker can't tell which is which. <b>0</b> = no gold at all (a light job).

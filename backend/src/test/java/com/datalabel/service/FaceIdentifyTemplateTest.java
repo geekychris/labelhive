@@ -127,4 +127,16 @@ class FaceIdentifyTemplateTest {
         assertThat(t.variantSchema().get("fields")).hasSize(3);
         assertThat(t.payloadSchema().get("exampleUnit").get("payload").get("candidates")).hasSize(2);
     }
+    @Test void payloadSchemaRequiresOnlyImagesBecauseCandidatesMayBeOmitted() {
+        assertThat(t.payloadSchema().get("requiredFields")).hasSize(1);
+        assertThat(t.payloadSchema().get("requiredFields").get(0).asText()).isEqualTo("images");
+        t.validatePayload(cfg, j("{\"images\":[\"u\"]}"));   // what the schema now says is allowed really is
+    }
+    @Test void onlyASkipAnswerIsASkip() {
+        assertThat(t.isSkip(j("{\"skip\":true}"))).isTrue();
+        assertThat(t.isSkip(j("{\"candidateId\":\"p1\"}"))).isFalse();
+        assertThat(t.isSkip(j("{\"newName\":\"x\"}"))).isFalse();
+        assertThat(t.isSkip(j("{\"choice\":\"not_a_face\"}"))).isFalse();
+        assertThat(t.isSkip(null)).isFalse();
+    }
 }

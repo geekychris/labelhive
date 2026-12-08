@@ -21,10 +21,12 @@ public class ApiTokenController {
 
     /** Body: {"name": "data-steward"}. The plaintext token is in the response once and cannot be read again. */
     @PostMapping
-    public Map<String, Object> issue(@PathVariable Long jobId, @RequestBody Map<String, String> body) {
-        String name = body.get("name");
+    public Map<String, Object> issue(@PathVariable Long jobId, @RequestBody Map<String, Object> body) {
+        Object rawName = body.get("name");
+        String name = rawName instanceof String s ? s : null;
+        boolean withIdentity = ApiTokenController.flag(body.get("includeWorkerIdentity"));
         if (name == null || name.isBlank()) throw new IllegalArgumentException("name is required");
-        ApiTokens.Issued i = tokens.issue(name.trim(), jobId);
+        ApiTokens.Issued i = tokens.issue(name.trim(), jobId, com.datalabel.domain.ApiTokenScope.JOB_READ, withIdentity);
         Map<String, Object> out = summary(i.token());
         out.put("token", i.plaintext());
         return out;
@@ -43,11 +45,19 @@ public class ApiTokenController {
         return ResponseEntity.noContent().build();
     }
 
+    /** Absent/null = false; anything but a JSON boolean is a 400. */
+    static boolean flag(Object v) {
+        if (v == null) return false;
+        if (v instanceof Boolean b) return b;
+        throw new IllegalArgumentException("includeWorkerIdentity must be true or false");
+    }
+
     private static Map<String, Object> summary(ApiToken t) {
         Map<String, Object> m = new LinkedHashMap<>();
         m.put("id", t.getId());
         m.put("name", t.getName());
         m.put("jobId", t.getJobId());
+        m.put("includeWorkerIdentity", t.isIncludeWorkerIdentity());
         m.put("revoked", t.isRevoked());
         return m;
     }

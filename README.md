@@ -358,8 +358,13 @@ GET    /api/jobs/{id}/results                per-item consensus report (?after=&
 GET    /api/jobs/{id}/results?since=<cursor>&limit=N
                                              incremental judgments, each exactly once, oldest first:
                                              {judgments:[{cursor, judgment_id, unit_id, external_id, answer,
-                                             worker_sub, worker_username, was_gold, created_at}], next_cursor}.
-                                             `since=` (empty) starts from the beginning; pass next_cursor back.
+                                             worker, was_gold, created_at}], next_cursor}.
+                                             `worker` is an opaque per-job pseudonym; real identity (worker_sub,
+                                             worker_username) only for admin sessions and tokens created with
+                                             includeWorkerIdentity=true (docs/AUTH.md). A deleted judgment comes back
+                                             as a tombstone row {cursor, deleted:true, judgment_id, unit_id,
+                                             external_id}. Light-job skips never appear. `since=` (empty) starts from
+                                             the beginning; pass next_cursor back; a cursor ahead of the job is a 400.
                                              Works with a read-only job token.
 
 GET    /api/jobs/{id}/reports/agreement      mean pairwise agreement, NDCG (search), trust roll-up

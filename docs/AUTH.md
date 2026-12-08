@@ -156,6 +156,24 @@ requests still need the CSRF token.
 This is how the survey app (questionare_server) talks to LabelHive: an admin issues one `SERVICE` token and gives it to the survey app
 as `LABELHIVE_API_TOKEN`. See the survey app's `docs/LABELING.md`.
 
+#### Worker identity in `/results?since=`
+
+SURVEY-5 decided that the consensus `/results` carries no worker identity and that `/export` is denied to `SERVICE` tokens. The
+incremental feed does not reopen that by default:
+
+* Every row has `worker`: an opaque, stable, per-job pseudonym, `hex(HMAC-SHA256(server secret, jobId + ":" + userId))[0..16)`. The same
+  worker has the same value for the whole job and an unrelated value in every other job, so a caller can group a worker's answers within a
+  job but cannot recognise them across jobs or learn who they are.
+* `worker_sub` and `worker_username` are present **only** for (a) a signed-in admin session, and (b) an API token created with
+  `includeWorkerIdentity: true`. The flag is explicit and defaults to `false`; it is accepted by both token-create calls
+  (`POST /api/tokens` and `POST /api/jobs/{id}/tokens`), echoed in the token summary, and anything other than a JSON boolean is a 400.
+  Stored in `api_token.include_worker_identity` (V13). Existing tokens keep `false`.
+  AmiWest's token sets it because it records who labelled what: `POST /api/tokens {"name":"amiwest","includeWorkerIdentity":true}`.
+* Tokens carry `ROLE_ADMIN` only so the route rules match; the feed decides on the *kind* of authentication, not the role.
+* The pseudonym key is `datalabel.feed.pseudonym-secret` (env `LABELHIVE_FEED_SECRET`). If it is blank, a random key is generated on first
+  use and kept in the `server_secret` table, so it is stable across restarts and replicas. Rotating it changes every pseudonym.
+  Never log it.
+
 ### MCP and the Python SDK against a deployed instance
 
 Pending. Both need a browser sign-in session today (MCP additionally the

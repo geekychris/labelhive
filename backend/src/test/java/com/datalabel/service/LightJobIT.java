@@ -115,7 +115,9 @@ class LightJobIT {
                 .isInstanceOf(IllegalArgumentException.class);                            // not a candidate of this item
         var page = feed.feed(job.getId(), "", null);
         assertThat(rows(page)).hasSize(1);
-        assertThat(rows(page).get(0)).containsEntry("external_id", "photo-0").containsEntry("worker_username", "w1");
+        assertThat(rows(page).get(0)).containsEntry("external_id", "photo-0").containsKey("worker")
+                .doesNotContainKeys("worker_sub", "worker_username");                   // pseudonym only, by default
+        assertThat(rows(feed.feed(job.getId(), "", null, true)).get(0)).containsEntry("worker_username", "w1");
     }
 
     @Test void twoWorkersRacingForOneItemOnlyOneWins() throws Exception {
@@ -173,6 +175,7 @@ class LightJobIT {
         pool.shutdown();
         done.set(true);
         poller.join(30_000);
+        assertThat(poller.isAlive()).as("poller finished").isFalse();
 
         assertThat(seen).hasSize(items).doesNotHaveDuplicates();
         assertThat(seen).isSorted();                                  // strictly increasing: commit order
@@ -199,5 +202,76 @@ class LightJobIT {
 
         var second = unitService.archiveByExternalIds(job.getId(), j("{\"externalIds\":[\"photo-1\",\"photo-0\"]}"));
         assertThat(second).containsEntry("archived", 0).containsEntry("alreadyArchived", 2);
+    }
+
+    @Test void skipLeavesTheItemOpenForOthersAndOutOfTheFeed() {
+        Job job = lightJob();
+        importItems(job, 1);
+        AppUser a = worker("a"), b = worker("b");
+        Unit u = unitOf(job, "photo-0");
+
+        Judgment out = judgmentService.submit(u.getId(), a.getId(), j("{\"skip\":true}"), 1);
+
+        assertThat(out.getId()).isNull();
+        Unit after = units.findById(u.getId()).orElseThrow();
+        assertThat(after.getStatus()).isEqualTo(UnitStatus.OPEN);
+        assertThat(after.getJudgmentCount()).isZero();
+        assertThat(judgments.countByUnitId(u.getId())).isZero();
+        assertThat(taskFeed.nextPageFor(job.getId(), a.getId(), 5)).isEmpty();              // not again to the skipper
+        assertThat(taskFeed.nextPageFor(job.getId(), b.getId(), 5)).hasSize(1);             // still served to another worker
+        judgmentService.submit(u.getId(), a.getId(), j("{\"skip\":true}"), 1);             // repeat skip is harmless
+        assertThat(rows(feed.feed(job.getId(), "", null))).isEmpty();
+        assertThat(jdbc.queryForObject("select judgment_seq from job where id = ?", Long.class, job.getId())).isZero();
+
+        judgmentService.submit(u.getId(), b.getId(), j("{\"candidateId\":\"p2\"}"), 1);
+        assertThat(units.findById(u.getId()).orElseThrow().getStatus()).isEqualTo(UnitStatus.COMPLETED);
+        assertThat(rows(feed.feed(job.getId(), "", null))).hasSize(1);
+    }
+
+    @Autowired WorkerOpsService workerOps;
+    @Autowired ConcernService concerns;
+
+    @Test void revertedJudgmentShowsUpAsATombstoneExactlyOnce() {
+        Job job = lightJob();
+        importItems(job, 2);
+        AppUser a = worker("a");
+        Judgment first = judgmentService.submit(unitOf(job, "photo-0").getId(), a.getId(), j("{\"candidateId\":\"p1\"}"), 1);
+        judgmentService.submit(unitOf(job, "photo-1").getId(), a.getId(), j("{\"candidateId\":\"p1\"}"), 1);
+        var page1 = feed.feed(job.getId(), "", null);
+        String cursor = (String) page1.get("next_cursor");
+        assertThat(rows(page1)).hasSize(2);
+
+        workerOps.revertJudgment(first.getId());
+
+        var page2 = feed.feed(job.getId(), cursor, null);
+        assertThat(rows(page2)).hasSize(1);
+        assertThat(rows(page2).get(0)).containsEntry("deleted", true).containsEntry("judgment_id", first.getId())
+                .containsEntry("external_id", "photo-0").doesNotContainKeys("answer", "worker");
+        assertThat(rows(feed.feed(job.getId(), (String) page2.get("next_cursor"), null))).isEmpty();   // not again
+        assertThat(rows(feed.feed(job.getId(), "", null)).stream().filter(r -> r.containsKey("deleted"))).hasSize(1);
+        // the unit is open again, so a new answer lands after the tombstone
+        judgmentService.submit(unitOf(job, "photo-0").getId(), worker("b").getId(), j("{\"candidateId\":\"p2\"}"), 1);
+        assertThat(rows(feed.feed(job.getId(), (String) page2.get("next_cursor"), null))).hasSize(1);
+    }
+
+    @Test void pseudonymIsStableWithinAJobAndDiffersAcrossJobsAndWorkers() {
+        Job one = lightJob();
+        importItems(one, 3);
+        Job two = jobService.create(Job.builder().name("faces-2").templateType(TemplateType.FACE_IDENTIFY)
+                .templateConfig(j("{}")).goldCadence(0).minJudgments(1).maxJudgments(1).build());
+        importItems(two, 1);
+        AppUser a = worker("a"), b = worker("b");
+        judgmentService.submit(unitOf(one, "photo-0").getId(), a.getId(), j("{\"candidateId\":\"p1\"}"), 1);
+        judgmentService.submit(unitOf(one, "photo-1").getId(), a.getId(), j("{\"candidateId\":\"p1\"}"), 1);
+        judgmentService.submit(unitOf(one, "photo-2").getId(), b.getId(), j("{\"candidateId\":\"p1\"}"), 1);
+        judgmentService.submit(unitOf(two, "photo-0").getId(), a.getId(), j("{\"candidateId\":\"p1\"}"), 1);
+
+        var r1 = rows(feed.feed(one.getId(), "", null));
+        var r2 = rows(feed.feed(two.getId(), "", null));
+        assertThat(r1.get(0).get("worker")).isEqualTo(r1.get(1).get("worker"));            // same worker, same job
+        assertThat(r1.get(0).get("worker")).isNotEqualTo(r1.get(2).get("worker"));         // another worker
+        assertThat(r1.get(0).get("worker")).isNotEqualTo(r2.get(0).get("worker"));         // same worker, another job
+        // and it survives a re-read (stable, not random per call)
+        assertThat(rows(feed.feed(one.getId(), "", null)).get(0).get("worker")).isEqualTo(r1.get(0).get("worker"));
     }
 }

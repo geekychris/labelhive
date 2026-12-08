@@ -215,8 +215,12 @@ class LabelHive:
         """One page of the incremental judgment feed: ``{judgments: [...], next_cursor}``.
 
         Pass ``""`` the first time, then the previous ``next_cursor``. Every judgment is returned exactly once.
-        Each row has ``cursor, judgment_id, unit_id, external_id, answer, worker_sub, worker_username,
-        was_gold, created_at``. Works with a read-only token."""
+        Each row has ``cursor, judgment_id, unit_id, external_id, answer, worker, was_gold, created_at``.
+        ``worker`` is an opaque per-job pseudonym (same worker, same job: same value). ``worker_sub`` and
+        ``worker_username`` are present only when the token was created with ``includeWorkerIdentity=true`` (or
+        for an admin session). A **tombstone** row ``{cursor, deleted: True, judgment_id, unit_id, external_id}``
+        means that judgment was deleted: drop its answer. Light-job skips never appear. A cursor ahead of the
+        job raises a 400. Works with a read-only token."""
         path = f"/api/jobs/{job_id}/results?since={since}"
         if limit is not None:
             path += f"&limit={limit}"
