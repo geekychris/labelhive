@@ -7,6 +7,7 @@ import jakarta.servlet.FilterChain;
 import jakarta.servlet.ServletException;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
+import org.springframework.security.core.context.SecurityContext;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.web.filter.OncePerRequestFilter;
 
@@ -53,8 +54,17 @@ public class ApiTokenFilter extends OncePerRequestFilter {
             res.sendError(HttpServletResponse.SC_FORBIDDEN);
             return;
         }
-        SecurityContextHolder.getContext().setAuthentication(new ApiTokenAuthentication(t));
-        chain.doFilter(req, res);
+        // A fresh context, never the one the holder already has: that object can be the signed-in session's stored
+        // context, and setting the token on it would save the token's authority into the browser session.
+        SecurityContext previous = SecurityContextHolder.getContext();
+        SecurityContext ctx = SecurityContextHolder.createEmptyContext();
+        ctx.setAuthentication(new ApiTokenAuthentication(t));
+        SecurityContextHolder.setContext(ctx);
+        try {
+            chain.doFilter(req, res);
+        } finally {
+            SecurityContextHolder.setContext(previous);
+        }
     }
 
     private static boolean under(String rest, String prefix) {
