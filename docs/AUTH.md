@@ -144,7 +144,7 @@ Two kinds of `Authorization: Bearer lh_…` token exist. Only the SHA-256 of a t
 | Scope | Issued by | May |
 |---|---|---|
 | `JOB_READ` (default) | `POST /api/jobs/{id}/tokens` (admin session) | `GET` under its own job only (units, export, results, `results?since=`), never `/tasks` or `/tokens` |
-| `SERVICE` | `POST /api/tokens` `{"name":"survey-app"}` (admin session) | `POST /api/jobs` (create a job), and **only on jobs that token created**: `GET /api/jobs/{id}`, `GET /api/jobs/{id}/units[/{unit}]`, `POST /api/jobs/{id}/units/bulk`, `POST /api/jobs/{id}/units/archive`, `GET /api/jobs/{id}/results` (also `?since=` for the judgment feed) |
+| `SERVICE` | `POST /api/tokens` `{"name":"survey-app"}` (admin session) | `POST /api/jobs` (create a job), and **only on jobs that token created**: `GET /api/jobs/{id}`, `GET /api/jobs/{id}/units[/{unit}]`, `POST /api/jobs/{id}/units/bulk`, `POST /api/jobs/{id}/units/archive`, `POST /api/jobs/{id}/units/unarchive`, `GET /api/jobs/{id}/results` (also `?since=` for the judgment feed) |
 
 A `SERVICE` token gets **403** on every other route (tasks, `/api/tokens`, users, admin, clone, update, delete, `/export`) and on
 jobs created by someone else or by an admin. A revoked or unknown token gets **401**. Revoke with `DELETE /api/tokens/{id}`.

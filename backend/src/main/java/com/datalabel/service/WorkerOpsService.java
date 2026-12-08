@@ -37,6 +37,12 @@ public class WorkerOpsService {
 
     private JudgmentTombstones tombstones;
 
+    private com.datalabel.repository.UnitSkipRepository unitSkips;
+
+    /** Lets revertWorker clear the worker's skips; absent in plain unit tests. */
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    public void setUnitSkips(com.datalabel.repository.UnitSkipRepository unitSkips) { this.unitSkips = unitSkips; }
+
     /** Writes feed tombstones for deleted judgments; absent in plain unit tests. */
     @org.springframework.beans.factory.annotation.Autowired(required = false)
     public void setTombstones(JudgmentTombstones tombstones) { this.tombstones = tombstones; }
@@ -45,7 +51,8 @@ public class WorkerOpsService {
      * Remove every judgment a worker submitted on a job. For each affected unit:
      * decrement {@code judgment_count}, and if the unit was completed (non-gold)
      * and dropped below {@code judgmentsPerUnit}, reopen it. Drop the worker's
-     * trust row for this job too.
+     * trust row and their skips ({@code unit_skip}) for this job too, so skipped units are served to them again.
+     * Units are row-locked (ascending id) before they are read, and an ARCHIVED unit is never reopened.
      */
     @Transactional
     public Map<String, Object> revertWorker(Long jobId, Long userId) {
@@ -54,6 +61,9 @@ public class WorkerOpsService {
 
         // Decrement counts and reopen units that fall below the bar.
         Map<Long, Unit> dirty = new HashMap<>();
+        java.util.Set<Long> unitIds = new java.util.TreeSet<>();
+        for (Judgment j : theirs) unitIds.add(j.getUnitId());
+        if (!unitIds.isEmpty()) units.lockByIds(unitIds); // before any unit is loaded: no stale full-row write
         for (Judgment j : theirs) {
             Unit u = dirty.computeIfAbsent(j.getUnitId(),
                     id -> units.findById(id).orElseThrow());
@@ -67,6 +77,7 @@ public class WorkerOpsService {
 
         judgments.deleteAll(theirs);
         trusts.findByUserIdAndJobId(userId, jobId).ifPresent(trusts::delete);
+        int removedSkips = unitSkips == null ? 0 : unitSkips.deleteByUserAndJob(userId, jobId);
         // Lock order is unit row, then job row: flush unit/judgment writes before the tombstone bump locks the job.
         units.flush();
         judgments.flush();
@@ -75,6 +86,7 @@ public class WorkerOpsService {
         return Map.of(
                 "ok", true,
                 "removedJudgments", theirs.size(),
+                "removedSkips", removedSkips,
                 "affectedUnits", dirty.size(),
                 "reopenedUnits", dirty.values().stream().filter(u -> u.getStatus() == UnitStatus.OPEN).count()
         );
@@ -89,6 +101,7 @@ public class WorkerOpsService {
     @Transactional
     public Map<String, Object> revertJudgment(Long judgmentId) {
         Judgment j = judgments.findById(judgmentId).orElseThrow();
+        units.lockForUpdate(j.getUnitId());
         Unit u = units.findById(j.getUnitId()).orElseThrow();
         Job job = jobs.findById(u.getJobId()).orElseThrow();
 
@@ -139,6 +152,7 @@ public class WorkerOpsService {
     @Transactional
     public Unit promoteJudgmentToGold(Long judgmentId, String adminExplanation) {
         Judgment j = judgments.findById(judgmentId).orElseThrow();
+        units.lockForUpdate(j.getUnitId());
         Unit u = units.findById(j.getUnitId()).orElseThrow();
         Job job = jobs.findById(u.getJobId()).orElseThrow();
         LabelingTemplate template = templates.get(job.getTemplateType());

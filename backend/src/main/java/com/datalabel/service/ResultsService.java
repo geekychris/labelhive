@@ -93,6 +93,9 @@ public class ResultsService {
         progress.put("nonGoldUnits", nonGold);
         progress.put("completedNonGoldUnits", nonGoldCompleted);
         progress.put("judgments", judgmentCount);
+        // Units that someone skipped and nobody judged (not archived): every eligible worker may have skipped them, so they
+        // stay open with no signal otherwise. A count only; callers re-queue or resolve them elsewhere.
+        progress.put("skippedNoJudgment", units.countSkippedWithoutJudgment(jobId));
 
         Map<String, Object> summary = new LinkedHashMap<>();
         summary.put("meanAgreement", agreementItems == 0 ? null : round(agreementSum / agreementItems));
