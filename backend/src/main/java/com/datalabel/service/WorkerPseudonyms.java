@@ -5,6 +5,11 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Component;
 
 import javax.crypto.Mac;
+import javax.sql.DataSource;
+import java.sql.Connection;
+import java.sql.PreparedStatement;
+import java.sql.ResultSet;
+import java.sql.SQLException;
 import javax.crypto.spec.SecretKeySpec;
 import java.nio.charset.StandardCharsets;
 import java.security.SecureRandom;
@@ -54,11 +59,32 @@ public class WorkerPseudonyms {
         }
     }
 
+    /**
+     * Runs on its own autocommit connection, never the caller's: the feed is a read-only transaction, and an INSERT
+     * there fails on Postgres. A concurrent replica losing the race is fine ("do nothing" then re-read).
+     */
     private String persisted() {
         byte[] raw = new byte[32];
         new SecureRandom().nextBytes(raw);
-        jdbc.update("insert into server_secret (name, value) values (?, ?) on conflict (name) do nothing",
-                SECRET_NAME, HexFormat.of().formatHex(raw));
-        return jdbc.queryForObject("select value from server_secret where name = ?", String.class, SECRET_NAME);
+        DataSource ds = jdbc.getDataSource();
+        if (ds == null) throw new IllegalStateException("no DataSource for the feed pseudonym secret");
+        try (Connection c = ds.getConnection()) {
+            c.setAutoCommit(true);
+            try (PreparedStatement ins = c.prepareStatement(
+                    "insert into server_secret (name, value) values (?, ?) on conflict (name) do nothing")) {
+                ins.setString(1, SECRET_NAME);
+                ins.setString(2, HexFormat.of().formatHex(raw));
+                ins.executeUpdate();
+            }
+            try (PreparedStatement sel = c.prepareStatement("select value from server_secret where name = ?")) {
+                sel.setString(1, SECRET_NAME);
+                try (ResultSet rs = sel.executeQuery()) {
+                    if (!rs.next()) throw new IllegalStateException("feed pseudonym secret missing");
+                    return rs.getString(1);
+                }
+            }
+        } catch (SQLException e) {
+            throw new IllegalStateException("cannot load the feed pseudonym secret", e);
+        }
     }
 }
