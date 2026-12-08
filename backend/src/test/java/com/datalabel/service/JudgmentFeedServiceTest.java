@@ -16,7 +16,7 @@ import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.Mockito.*;
 
 /** The {@code ?since=} judgment feed over map-backed repositories. */
-class ResultsFeedTest {
+class JudgmentFeedServiceTest {
     final ObjectMapper m = new ObjectMapper();
     JobRepository jobs = mock(JobRepository.class);
     JudgmentRepository judgments = mock(JudgmentRepository.class);
