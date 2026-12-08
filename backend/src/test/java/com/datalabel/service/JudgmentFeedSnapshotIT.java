@@ -9,7 +9,6 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIf;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 import org.springframework.transaction.TransactionDefinition;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.security.crypto.password.PasswordEncoder;
@@ -25,8 +24,6 @@ import java.util.UUID;
 import java.util.concurrent.*;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.Mockito.doAnswer;
 
 /**
  * The feed reads judgments and tombstones with two queries, each with its own READ COMMITTED snapshot. Deterministic
@@ -72,7 +69,35 @@ class JudgmentFeedSnapshotIT {
     @Autowired JudgmentFeedService feed;
     @Autowired TransactionTemplate tx;
     @Autowired JudgmentTombstones tombstones;
-    @MockitoSpyBean JudgmentTombstoneRepository tombstoneRepo;
+    @Autowired JudgmentTombstoneRepository tombstoneRepo;
+
+    /** Runs once, just before the feed's tombstone query (the second of its two reads). */
+    static final java.util.concurrent.atomic.AtomicReference<Runnable> BEFORE_TOMBSTONE_READ = new java.util.concurrent.atomic.AtomicReference<>();
+
+    /**
+     * Wraps the tombstone repository so the test can commit work between the feed's two reads. A Mockito spy cannot do
+     * this: Spring Data repositories are interface proxies, so a spy has no real method to call through to.
+     */
+    @org.springframework.boot.test.context.TestConfiguration
+    static class HookConfig {
+        @org.springframework.context.annotation.Bean
+        static org.springframework.beans.factory.config.BeanPostProcessor tombstoneReadHook() {
+            return new org.springframework.beans.factory.config.BeanPostProcessor() {
+                @Override public Object postProcessAfterInitialization(Object bean, String name) {
+                    if (!(bean instanceof JudgmentTombstoneRepository)) return bean;
+                    return java.lang.reflect.Proxy.newProxyInstance(JudgmentTombstoneRepository.class.getClassLoader(),
+                            org.springframework.util.ClassUtils.getAllInterfaces(bean), (proxy, m, args) -> {
+                                if (m.getName().equals("findByJobIdAndSeqGreaterThanAndSeqLessThanEqualOrderBySeqAsc")) {
+                                    Runnable hook = BEFORE_TOMBSTONE_READ.getAndSet(null);
+                                    if (hook != null) hook.run();
+                                }
+                                try { return m.invoke(bean, args); }
+                                catch (java.lang.reflect.InvocationTargetException e) { throw e.getCause(); }
+                            });
+                }
+            };
+        }
+    }
 
     @BeforeEach void reset() { tombstoneRepo.deleteAll(); trusts.deleteAll(); units.deleteAll(); jobs.deleteAll(); users.deleteAll(); }
 
@@ -96,15 +121,14 @@ class JudgmentFeedSnapshotIT {
         TransactionTemplate separate = new TransactionTemplate(tx.getTransactionManager());
         separate.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
         java.util.concurrent.atomic.AtomicBoolean fired = new java.util.concurrent.atomic.AtomicBoolean();
-        doAnswer(inv -> {
+        BEFORE_TOMBSTONE_READ.set(() -> {
             if (fired.compareAndSet(false, true)) {
                 separate.executeWithoutResult(st -> {
                     judgmentService.submit(unitB, wb.getId(), j("{\"choice\":\"not_a_face\"}"), 1);   // seq 2
                     tombstones.record(job.getId(), List.of(Judgment.builder().id(424242L).unitId(unitA).seq(1L).build()));   // seq 3
                 });
             }
-            return inv.callRealMethod();
-        }).when(tombstoneRepo).findByJobIdAndSeqGreaterThanAndSeqLessThanEqualOrderBySeqAsc(any(), any(), any(), any());
+        });
 
         var page1 = feed.feed(job.getId(), "", null);
         assertThat(fired).isTrue();

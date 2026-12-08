@@ -99,6 +99,15 @@ class ExportIdentityWebTest {
         verify(agreement, times(2)).monitor(7L, true);
     }
 
+    @Test void goldMistakesNeedTheIdentityFlag() throws Exception {
+        when(agreement.goldMistakes(anyLong(), anyLong())).thenReturn(java.util.List.of());
+        mvc.perform(get("/api/jobs/7/reports/worker/42/gold-mistakes").header("Authorization", b(READ))).andExpect(status().isForbidden());
+        verify(agreement, never()).goldMistakes(anyLong(), anyLong());
+        mvc.perform(get("/api/jobs/7/reports/worker/42/gold-mistakes").header("Authorization", b(READ_FLAGGED))).andExpect(status().isOk());
+        mvc.perform(get("/api/jobs/7/reports/worker/42/gold-mistakes").with(user("root").roles("ADMIN"))).andExpect(status().isOk());
+        verify(agreement, times(2)).goldMistakes(7L, 42L);
+    }
+
     @Test void unitsHidePromoterIdentityFromTokenWithoutTheFlag() throws Exception {
         mvc.perform(get("/api/jobs/7/units/5").header("Authorization", b(READ))).andExpect(status().isOk())
                 .andExpect(jsonPath("$.promotedByUserId").doesNotExist())

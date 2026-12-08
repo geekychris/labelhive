@@ -178,7 +178,8 @@ incremental feed does not reopen that by default:
 (`/reports/agreement`, `/reports/monitor`). A read-only (`JOB_READ`) token can reach these on its job, so without
 `includeWorkerIdentity` it gets the per-job `worker` pseudonym (the same value as in `/results?since=`; `GET /units` shows `promotedBy`)
 instead of `userId`, `username` and `promotedByUserId`. With the flag, and for admin sessions, the real identities are returned as
-before. `SERVICE` tokens are still denied `/export`.
+before. `SERVICE` tokens are still denied `/export`. `GET /reports/worker/{userId}/gold-mistakes` is keyed by the real user id,
+so it returns 403 unless the caller may read identities (admin session or a token with the flag).
 
 ### MCP and the Python SDK against a deployed instance
 
