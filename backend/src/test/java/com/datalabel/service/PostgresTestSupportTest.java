@@ -1,0 +1,46 @@
+package com.datalabel.service;
+
+import org.junit.jupiter.api.Test;
+
+import java.util.Map;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+
+class PostgresTestSupportTest {
+
+    @Test void externalWhenUrlSet() {
+        var t = PostgresTestSupport.resolve(Map.of("SPRING_DATASOURCE_URL", "jdbc:postgresql://h:5432/d",
+                "SPRING_DATASOURCE_USERNAME", "u", "SPRING_DATASOURCE_PASSWORD", "p"), () -> { throw new AssertionError("docker must not be probed"); });
+        assertThat(t.mode()).isEqualTo(PostgresTestSupport.Mode.EXTERNAL);
+        assertThat(t.url()).isEqualTo("jdbc:postgresql://h:5432/d");
+        assertThat(t.username()).isEqualTo("u");
+        assertThat(t.password()).isEqualTo("p");
+    }
+
+    @Test void userFallsBackToUrlParam() {
+        var t = PostgresTestSupport.resolve(Map.of("SPRING_DATASOURCE_URL", "jdbc:postgresql://h/d?user=bob"), () -> false);
+        assertThat(t.username()).isEqualTo("bob");
+        assertThat(t.password()).isEmpty();
+        assertThatThrownBy(() -> PostgresTestSupport.resolve(Map.of("SPRING_DATASOURCE_URL", "jdbc:postgresql://h/d"), () -> false))
+                .isInstanceOf(IllegalStateException.class).hasMessageContaining("SPRING_DATASOURCE_USERNAME");
+    }
+
+    @Test void urlQueryHandling() {
+        assertThat(PostgresTestSupport.withSchema("jdbc:postgresql://h/d", "s")).isEqualTo("jdbc:postgresql://h/d?currentSchema=s");
+        assertThat(PostgresTestSupport.withSchema("jdbc:postgresql://h/d?ssl=false", "s")).isEqualTo("jdbc:postgresql://h/d?ssl=false&currentSchema=s");
+        assertThatThrownBy(() -> PostgresTestSupport.withSchema("jdbc:mysql://h/d", "s"))
+                .isInstanceOf(IllegalStateException.class).hasMessageContaining("jdbc:postgresql");
+    }
+
+    @Test void blankUrlIsNotSet() {
+        var t = PostgresTestSupport.resolve(Map.of("SPRING_DATASOURCE_URL", "  "), () -> true);
+        assertThat(t.mode()).isEqualTo(PostgresTestSupport.Mode.TESTCONTAINERS);
+    }
+
+    @Test void neitherAvailableFailsLoudly() {
+        assertThatThrownBy(() -> PostgresTestSupport.resolve(Map.of(), () -> false))
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("SPRING_DATASOURCE_URL").hasMessageContaining("Testcontainers");
+    }
+}

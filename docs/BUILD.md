@@ -23,6 +23,14 @@ cd ../sdk/python
 pip install -e .
 ```
 
+## Integration tests
+
+`mvn verify` runs the `*IT` classes (Failsafe) against a real Postgres, each with a fresh `it_*` schema:
+
+1. If `SPRING_DATASOURCE_URL` is set (plus `SPRING_DATASOURCE_USERNAME` / `SPRING_DATASOURCE_PASSWORD`, as exported by `pg-dev-up`), that server is used and no container is started.
+2. Otherwise, if Docker is reachable, a shared `postgres:16-alpine` Testcontainer is started.
+3. With neither, the ITs **fail** with a message saying so; they never skip.
+
 ## Container images
 
 ```sh

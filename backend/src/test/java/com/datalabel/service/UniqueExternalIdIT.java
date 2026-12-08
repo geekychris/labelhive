@@ -2,9 +2,6 @@ package com.datalabel.service;
 
 import org.flywaydb.core.Flyway;
 import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.condition.EnabledIf;
-import org.testcontainers.DockerClientFactory;
-import org.testcontainers.containers.PostgreSQLContainer;
 
 import java.sql.Connection;
 import java.sql.DriverManager;
@@ -15,20 +12,17 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 /**
- * V11 against a real Postgres (Testcontainers; skipped without Docker, runs in CI): the unique index on
+ * V11 against a real Postgres (SPRING_DATASOURCE_URL or Testcontainers, fresh schema): the unique index on
  * (job_id, external_id), and that duplicates which already exist do not break the migration.
  */
-@EnabledIf(value = "com.datalabel.service.UniqueExternalIdIT#dockerAvailable", disabledReason = "needs Docker")
 class UniqueExternalIdIT {
-    static boolean dockerAvailable() { return DockerClientFactory.instance().isDockerAvailable(); }
 
     @Test void migrationDeduplicatesThenEnforcesUniqueness() throws Exception {
-        try (PostgreSQLContainer<?> pg = new PostgreSQLContainer<>("postgres:16-alpine")) {
-            pg.start();
-            Flyway before = Flyway.configure().dataSource(pg.getJdbcUrl(), pg.getUsername(), pg.getPassword())
-                    .target("10").load();
+        {
+            var db = PostgresTestSupport.newSchema();
+            Flyway before = db.flyway().target("10").load();
             before.migrate();
-            try (Connection c = DriverManager.getConnection(pg.getJdbcUrl(), pg.getUsername(), pg.getPassword());
+            try (Connection c = DriverManager.getConnection(db.jdbcUrl(), db.username(), db.password());
                  Statement s = c.createStatement()) {
                 for (long id : new long[]{1, 2}) s.execute("INSERT INTO job (id, name, template_type, template_config, gold_cadence, tasks_per_page,"
                         + " end_of_work_message, min_judgments, max_judgments, trust_floor, promote_agreement_min, auto_promote_to_gold, status)"
@@ -39,9 +33,9 @@ class UniqueExternalIdIT {
                             + " VALUES " + ins.replace(")", ",'{}','UPLOADED','OPEN',0,1,false)"));
             }
 
-            Flyway.configure().dataSource(pg.getJdbcUrl(), pg.getUsername(), pg.getPassword()).load().migrate();
+            db.flyway().load().migrate();
 
-            try (Connection c = DriverManager.getConnection(pg.getJdbcUrl(), pg.getUsername(), pg.getPassword());
+            try (Connection c = DriverManager.getConnection(db.jdbcUrl(), db.username(), db.password());
                  Statement s = c.createStatement()) {
                 var rs = s.executeQuery("SELECT count(DISTINCT external_id), count(external_id) FROM unit WHERE job_id = 1");
                 rs.next();
