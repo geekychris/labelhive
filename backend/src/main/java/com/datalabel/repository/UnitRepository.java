@@ -10,6 +10,16 @@ import java.util.List;
 
 public interface UnitRepository extends JpaRepository<Unit, Long> {
 
+    /** Row lock (held to commit) so concurrent answers/archives of one unit serialise. Result is ignored. */
+    @Query(value = "select id from unit where id = :id for update", nativeQuery = true)
+    List<Long> lockForUpdate(@Param("id") Long id);
+
+    /** Bulk status flip that never rewrites other columns (safe next to concurrent answers). Returns rows changed. */
+    @org.springframework.data.jpa.repository.Modifying(clearAutomatically = true)
+    @Query("update Unit u set u.status = com.datalabel.domain.UnitStatus.ARCHIVED "
+            + "where u.jobId = :jobId and u.id in :ids and u.status <> com.datalabel.domain.UnitStatus.ARCHIVED")
+    int archiveByIds(@Param("jobId") Long jobId, @Param("ids") java.util.Collection<Long> ids);
+
     long countByJobId(Long jobId);
 
     long countByJobIdAndGoldAnswerIsNotNull(Long jobId);
@@ -17,6 +27,11 @@ public interface UnitRepository extends JpaRepository<Unit, Long> {
     List<Unit> findByJobId(Long jobId);
 
     List<Unit> findByJobIdAndExternalIdIn(Long jobId, java.util.Collection<String> externalIds);
+
+    /** Is any other non-gold unit of the job still OPEN? Existence only: loads no rows or payloads. */
+    @Query(value = "select exists (select 1 from unit where job_id = :jobId and status = 'OPEN' "
+            + "and gold_answer is null and id <> :unitId)", nativeQuery = true)
+    boolean existsOpenNonGoldOtherThan(@Param("jobId") Long jobId, @Param("unitId") Long unitId);
 
     List<Unit> findByJobIdAndStatus(Long jobId, UnitStatus status);
 
@@ -53,6 +68,10 @@ public interface UnitRepository extends JpaRepository<Unit, Long> {
               and not exists (
                   select 1 from judgment jd
                    where jd.unit_id = u.id and jd.user_id = :userId
+              )
+              and not exists (
+                  select 1 from unit_skip sk
+                   where sk.unit_id = u.id and sk.user_id = :userId
               )
             order by random()
             limit :limit

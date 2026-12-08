@@ -230,4 +230,79 @@ class WorkerOpsServiceTest {
         org.junit.jupiter.api.Assertions.assertThrows(IllegalArgumentException.class,
                 () -> svc.promoteJudgmentToGold(42L, null));
     }
+
+    @Test void revertWorkerWritesATombstonePerDeletedJudgmentAfterTheUnitSaves() {
+        when(jobs.findById(1L)).thenReturn(Optional.of(mcJob()));
+        Unit u = new Unit(); u.setId(100L); u.setJobId(1L); u.setStatus(UnitStatus.OPEN); u.setJudgmentCount(2);
+        when(units.findById(100L)).thenReturn(Optional.of(u));
+        Judgment withSeq = new Judgment(); withSeq.setId(1L); withSeq.setUnitId(100L); withSeq.setUserId(10L); withSeq.setSeq(4L);
+        when(judgments.findByJobIdAndUserId(1L, 10L)).thenReturn(List.of(withSeq));
+        JudgmentTombstones tomb = mock(JudgmentTombstones.class);
+        svc.setTombstones(tomb);
+
+        svc.revertWorker(1L, 10L);
+
+        org.mockito.InOrder order = inOrder(units, judgments, tomb);
+        order.verify(units).saveAll(any());
+        order.verify(judgments).deleteAll(List.of(withSeq));
+        order.verify(tomb).record(1L, List.of(withSeq));
+    }
+
+    @Test void revertJudgmentWritesATombstone() {
+        Judgment jd = new Judgment(); jd.setId(7L); jd.setUnitId(100L); jd.setUserId(10L); jd.setSeq(3L);
+        when(judgments.findById(7L)).thenReturn(Optional.of(jd));
+        Unit u = new Unit(); u.setId(100L); u.setJobId(1L); u.setStatus(UnitStatus.OPEN); u.setJudgmentCount(1);
+        when(units.findById(100L)).thenReturn(Optional.of(u));
+        when(jobs.findById(1L)).thenReturn(Optional.of(mcJob()));
+        JudgmentTombstones tomb = mock(JudgmentTombstones.class);
+        svc.setTombstones(tomb);
+
+        svc.revertJudgment(7L);
+
+        org.mockito.InOrder order = inOrder(units, judgments, tomb);
+        order.verify(units).save(u);
+        order.verify(judgments).delete(jd);
+        order.verify(tomb).record(1L, List.of(jd));
+    }
+
+    // ---- lock order: unit row, then job row ----
+
+    @Test void revertWorkerFlushesUnitAndJudgmentWritesBeforeTheTombstoneBump() {
+        JudgmentTombstones tomb = mock(JudgmentTombstones.class);
+        svc.setTombstones(tomb);
+        when(jobs.findById(1L)).thenReturn(Optional.of(mcJob()));
+        Unit u = new Unit(); u.setId(100L); u.setJobId(1L); u.setStatus(UnitStatus.COMPLETED); u.setJudgmentCount(3);
+        when(units.findById(100L)).thenReturn(Optional.of(u));
+        Judgment jd = new Judgment(); jd.setId(1L); jd.setUnitId(100L); jd.setUserId(10L); jd.setSeq(4L); jd.setAnswer(j("{\"choice\":\"yes\"}"));
+        when(judgments.findByJobIdAndUserId(1L, 10L)).thenReturn(List.of(jd));
+        when(trusts.findByUserIdAndJobId(10L, 1L)).thenReturn(Optional.empty());
+
+        svc.revertWorker(1L, 10L);
+
+        org.mockito.InOrder order = inOrder(units, judgments, tomb);
+        order.verify(units).saveAll(any());
+        order.verify(judgments).deleteAll(List.of(jd));
+        order.verify(units).flush();
+        order.verify(judgments).flush();
+        order.verify(tomb).record(1L, List.of(jd));
+    }
+
+    @Test void revertJudgmentFlushesUnitAndJudgmentWritesBeforeTheTombstoneBump() {
+        JudgmentTombstones tomb = mock(JudgmentTombstones.class);
+        svc.setTombstones(tomb);
+        when(jobs.findById(1L)).thenReturn(Optional.of(mcJob()));
+        Judgment jd = new Judgment(); jd.setId(50L); jd.setUnitId(100L); jd.setUserId(7L); jd.setSeq(3L); jd.setAnswer(j("{\"choice\":\"yes\"}"));
+        when(judgments.findById(50L)).thenReturn(Optional.of(jd));
+        Unit u = new Unit(); u.setId(100L); u.setJobId(1L); u.setStatus(UnitStatus.COMPLETED); u.setJudgmentCount(3);
+        when(units.findById(100L)).thenReturn(Optional.of(u));
+
+        svc.revertJudgment(50L);
+
+        org.mockito.InOrder order = inOrder(units, judgments, tomb);
+        order.verify(units).save(u);
+        order.verify(judgments).delete(jd);
+        order.verify(units).flush();
+        order.verify(judgments).flush();
+        order.verify(tomb).record(1L, List.of(jd));
+    }
 }

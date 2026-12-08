@@ -24,6 +24,7 @@ import java.util.Optional;
  *   <li><b>Gold-gating.</b> If the worker has no gold left to judge, the feed
  *       returns <em>nothing</em> — even if non-gold remains. Without gold to
  *       ground against, we can't keep their trust score current.</li>
+ *   <li><b>Light jobs.</b> {@code goldCadence = 0}: no gold gate, only non-gold units are served.</li>
  * </ol>
  *
  * <p><b>Pages stay full when possible.</b> When one pool runs short — e.g. all
@@ -53,6 +54,13 @@ public class TaskFeedService {
         if (requestedSize < 1) requestedSize = 1;
         Job job = jobs.findById(jobId).orElseThrow();
 
+        // Light job (goldCadence 0): no gold, so no trust score to protect: no quarantine and no gold-gate.
+        if (job.getGoldCadence() != null && job.getGoldCadence() == 0) {
+            List<Unit> page = new ArrayList<>(units.findRandomUnlabeledNotJudgedBy(jobId, userId, requestedSize));
+            Collections.shuffle(page);
+            return page;
+        }
+
         if (isQuarantined(userId, jobId)) return List.of();
 
         // Fetch up to `requestedSize` unique candidates from each pool in a single
@@ -61,7 +69,7 @@ public class TaskFeedService {
         if (goldPool.isEmpty()) return List.of();   // gold-gate
         List<Unit> nonGoldPool = units.findRandomUnlabeledNotJudgedBy(jobId, userId, requestedSize);
 
-        int cadence = Math.max(1, job.getGoldCadence());
+        int cadence = Math.max(1, job.getGoldCadence() == null ? 3 : job.getGoldCadence());
         // Cadence c → 1 gold per c non-gold → fraction 1/(c+1) → at least 1 per page.
         int goldTarget = Math.max(1, requestedSize / (cadence + 1));
         int nonGoldTarget = Math.max(0, requestedSize - goldTarget);

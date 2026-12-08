@@ -143,8 +143,8 @@ Two kinds of `Authorization: Bearer lh_…` token exist. Only the SHA-256 of a t
 
 | Scope | Issued by | May |
 |---|---|---|
-| `JOB_READ` (default) | `POST /api/jobs/{id}/tokens` (admin session) | `GET` under its own job only (units, export, results), never `/tasks` or `/tokens` |
-| `SERVICE` | `POST /api/tokens` `{"name":"survey-app"}` (admin session) | `POST /api/jobs` (create a job), and **only on jobs that token created**: `GET /api/jobs/{id}`, `GET /api/jobs/{id}/units[/{unit}]`, `POST /api/jobs/{id}/units/bulk`, `GET /api/jobs/{id}/results` |
+| `JOB_READ` (default) | `POST /api/jobs/{id}/tokens` (admin session) | `GET` under its own job only (units, export, results, `results?since=`), never `/tasks` or `/tokens` |
+| `SERVICE` | `POST /api/tokens` `{"name":"survey-app"}` (admin session) | `POST /api/jobs` (create a job), and **only on jobs that token created**: `GET /api/jobs/{id}`, `GET /api/jobs/{id}/units[/{unit}]`, `POST /api/jobs/{id}/units/bulk`, `POST /api/jobs/{id}/units/archive`, `GET /api/jobs/{id}/results` (also `?since=` for the judgment feed) |
 
 A `SERVICE` token gets **403** on every other route (tasks, `/api/tokens`, users, admin, clone, update, delete, `/export`) and on
 jobs created by someone else or by an admin. A revoked or unknown token gets **401**. Revoke with `DELETE /api/tokens/{id}`.
@@ -155,6 +155,31 @@ requests still need the CSRF token.
 
 This is how the survey app (questionare_server) talks to LabelHive: an admin issues one `SERVICE` token and gives it to the survey app
 as `LABELHIVE_API_TOKEN`. See the survey app's `docs/LABELING.md`.
+
+#### Worker identity in `/results?since=`
+
+SURVEY-5 decided that the consensus `/results` carries no worker identity and that `/export` is denied to `SERVICE` tokens. The
+incremental feed does not reopen that by default:
+
+* Every row has `worker`: an opaque, stable, per-job pseudonym, `hex(HMAC-SHA256(server secret, jobId + ":" + userId))[0..16)`. The same
+  worker has the same value for the whole job and an unrelated value in every other job, so a caller can group a worker's answers within a
+  job but cannot recognise them across jobs or learn who they are.
+* `worker_sub` and `worker_username` are present **only** for (a) a signed-in admin session, and (b) an API token created with
+  `includeWorkerIdentity: true`. The flag is explicit and defaults to `false`; it is accepted by both token-create calls
+  (`POST /api/tokens` and `POST /api/jobs/{id}/tokens`), echoed in the token summary, and anything other than a JSON boolean is a 400.
+  Stored in `api_token.include_worker_identity` (V13). Existing tokens keep `false`.
+  AmiWest's token sets it because it records who labelled what: `POST /api/tokens {"name":"amiwest","includeWorkerIdentity":true}`.
+* Tokens carry `ROLE_ADMIN` only so the route rules match; the feed decides on the *kind* of authentication, not the role.
+* The pseudonym key is `datalabel.feed.pseudonym-secret` (env `LABELHIVE_FEED_SECRET`). If it is blank, a random key is generated on first
+  use and kept in the `server_secret` table, so it is stable across restarts and replicas. Rotating it changes every pseudonym.
+  Never log it. If it is set after a secret was already generated, every pseudonym changes.
+
+**`/export` and per-worker reports.** The same rule covers `GET /api/jobs/{id}/export` and the per-worker reports
+(`/reports/agreement`, `/reports/monitor`). A read-only (`JOB_READ`) token can reach these on its job, so without
+`includeWorkerIdentity` it gets the per-job `worker` pseudonym (the same value as in `/results?since=`; `GET /units` shows `promotedBy`)
+instead of `userId`, `username` and `promotedByUserId`. With the flag, and for admin sessions, the real identities are returned as
+before. `SERVICE` tokens are still denied `/export`. `GET /reports/worker/{userId}/gold-mistakes` is keyed by the real user id,
+so it returns 403 unless the caller may read identities (admin session or a token with the flag).
 
 ### MCP and the Python SDK against a deployed instance
 

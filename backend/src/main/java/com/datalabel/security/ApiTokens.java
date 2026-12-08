@@ -38,13 +38,17 @@ public class ApiTokens {
     public Issued issue(String name, Long jobId) { return issue(name, jobId, ApiTokenScope.JOB_READ); }
 
     /** A SERVICE token has no job (it creates its own); a JOB_READ token needs one. */
-    public Issued issue(String name, Long jobId, ApiTokenScope scope) {
+    public Issued issue(String name, Long jobId, ApiTokenScope scope) { return issue(name, jobId, scope, false); }
+
+    /** As above; {@code includeWorkerIdentity} lets the token read real worker identities in the results feed. */
+    public Issued issue(String name, Long jobId, ApiTokenScope scope, boolean includeWorkerIdentity) {
         if (scope == ApiTokenScope.SERVICE && jobId != null) throw new IllegalArgumentException("a service token has no job");
         if (scope == ApiTokenScope.JOB_READ && jobId == null) throw new IllegalArgumentException("a job token needs a job");
         byte[] raw = new byte[32];
         RNG.nextBytes(raw);
         String plaintext = PREFIX + Base64.getUrlEncoder().withoutPadding().encodeToString(raw);
-        ApiToken t = repo.save(ApiToken.builder().name(name).jobId(jobId).scope(scope).tokenHash(hash(plaintext)).build());
+        ApiToken t = repo.save(ApiToken.builder().name(name).jobId(jobId).scope(scope).includeWorkerIdentity(includeWorkerIdentity)
+                .tokenHash(hash(plaintext)).build());
         return new Issued(t, plaintext);
     }
 

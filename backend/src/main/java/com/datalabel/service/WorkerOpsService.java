@@ -35,6 +35,12 @@ public class WorkerOpsService {
         this.trusts = trusts; this.users = users; this.templates = templates;
     }
 
+    private JudgmentTombstones tombstones;
+
+    /** Writes feed tombstones for deleted judgments; absent in plain unit tests. */
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    public void setTombstones(JudgmentTombstones tombstones) { this.tombstones = tombstones; }
+
     /**
      * Remove every judgment a worker submitted on a job. For each affected unit:
      * decrement {@code judgment_count}, and if the unit was completed (non-gold)
@@ -61,6 +67,10 @@ public class WorkerOpsService {
 
         judgments.deleteAll(theirs);
         trusts.findByUserIdAndJobId(userId, jobId).ifPresent(trusts::delete);
+        // Lock order is unit row, then job row: flush unit/judgment writes before the tombstone bump locks the job.
+        units.flush();
+        judgments.flush();
+        if (tombstones != null) tombstones.record(jobId, theirs); // last: takes the job's seq lock
 
         return Map.of(
                 "ok", true,
@@ -109,6 +119,10 @@ public class WorkerOpsService {
         }
 
         judgments.delete(j);
+        // Lock order is unit row, then job row: flush unit/judgment writes before the tombstone bump locks the job.
+        units.flush();
+        judgments.flush();
+        if (tombstones != null) tombstones.record(job.getId(), List.of(j)); // last: takes the job's seq lock
 
         return Map.of(
                 "ok", true,

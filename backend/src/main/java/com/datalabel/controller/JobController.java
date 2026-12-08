@@ -80,7 +80,9 @@ public class JobController {
     /** Bulk export of a job's labeled data — units with all judgments. */
     @GetMapping("/{id}/export")
     public Map<String, Object> export(@PathVariable Long id) {
-        return exporter.exportJob(id);
+        // Real identities only for admin sessions and tokens with includeWorkerIdentity; others get the per-job pseudonym.
+        return com.datalabel.security.WorkerIdentityAccess.mayReadWorkerIdentity()
+                ? exporter.exportJob(id) : exporter.exportJob(id, false);
     }
 
     /**

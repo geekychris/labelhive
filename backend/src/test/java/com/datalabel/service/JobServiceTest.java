@@ -14,6 +14,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
 import java.util.List;
+import java.util.Optional;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -79,5 +80,32 @@ class JobServiceTest {
         assertThat(out.getEndOfWorkMessage()).isEqualTo(EndOfWorkMessage.COMPLETE);
         assertThat(out.getMinJudgments()).isEqualTo(5);
         assertThat(out.getStatus()).isEqualTo(JobStatus.PAUSED);
+    }
+
+    @Test void omittedGoldCadenceIsThreeExplicitZeroIsKeptAndNegativeRejected() {
+        Job light = new Job();
+        light.setName("light"); light.setTemplateType(TemplateType.MULTIPLE_CHOICE);
+        light.setTemplateConfig(j("{\"choices\":[\"a\"]}"));
+        light.setGoldCadence(0);
+        assertThat(svc.create(light).getGoldCadence()).isEqualTo(0);
+
+        Job neg = new Job();
+        neg.setName("neg"); neg.setTemplateType(TemplateType.MULTIPLE_CHOICE);
+        neg.setTemplateConfig(j("{\"choices\":[\"a\"]}"));
+        neg.setGoldCadence(-1);
+        assertThatThrownBy(() -> svc.create(neg)).isInstanceOf(IllegalArgumentException.class);
+    }
+
+    @Test void updateToZeroMakesAJobLightAndNullLeavesItAlone() {
+        Job existing = new Job();
+        existing.setId(9L); existing.setGoldCadence(4);
+        when(repo.findById(9L)).thenReturn(Optional.of(existing));
+        svc.update(9L, new Job());                                   // goldCadence null: untouched
+        assertThat(existing.getGoldCadence()).isEqualTo(4);
+        Job patch = new Job(); patch.setGoldCadence(0);
+        svc.update(9L, patch);
+        assertThat(existing.getGoldCadence()).isEqualTo(0);
+        Job bad = new Job(); bad.setGoldCadence(-2);
+        assertThatThrownBy(() -> svc.update(9L, bad)).isInstanceOf(IllegalArgumentException.class);
     }
 }

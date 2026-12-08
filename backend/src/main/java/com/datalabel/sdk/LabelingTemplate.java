@@ -72,6 +72,12 @@ public interface LabelingTemplate {
      * for boxes. Default delegates to {@link #answersEqual} so nominal types don't
      * need to override.
      */
+    /**
+     * True when {@code answer} means "I skip this item". On a light job (one answer per item, no gold) a skip is not
+     * a judgment: it is remembered per worker, never counted, and never exported. Default: no answer is a skip.
+     */
+    default boolean isSkip(JsonNode answer) { return false; }
+
     default double agreementScore(JsonNode config, JsonNode a, JsonNode b) {
         return answersEqual(config, a, b) ? 1.0 : 0.0;
     }
@@ -109,5 +115,20 @@ public interface LabelingTemplate {
      */
     default JsonNode payloadSchema() {
         return PayloadSchema.empty();
+    }
+
+    /**
+     * Validates an answer against the unit it is for. Templates whose answers depend on per-item data
+     * (e.g. candidate ids that differ per unit) override this; the default ignores the payload.
+     */
+    default void validateAnswerForUnit(JsonNode config, JsonNode payload, JsonNode answer) {
+        validateAnswer(config, answer);
+    }
+
+    /**
+     * Validates a unit's payload when it is uploaded. Default: accept anything (existing templates are lenient).
+     * Throws {@link IllegalArgumentException} for a payload the renderer could not show.
+     */
+    default void validatePayload(JsonNode config, JsonNode payload) {
     }
 }

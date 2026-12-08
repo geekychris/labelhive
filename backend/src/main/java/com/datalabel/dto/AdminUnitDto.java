@@ -16,14 +16,16 @@ public record AdminUnitDto(
         Integer goldMatches,
         Integer goldMismatches,
         /** Distinct answers workers picked for a gold unit, with counts and correctness. */
-        List<GoldJudgmentBreakdown> goldJudgmentBreakdown
+        List<GoldJudgmentBreakdown> goldJudgmentBreakdown,
+        /** Per-job pseudonym of the promoter; set instead of promotedByUserId/Username for callers without identity access. */
+        String promotedBy
 ) {
     public static AdminUnitDto from(Unit u) {
         return new AdminUnitDto(u.getId(), u.getJobId(), u.getExternalId(),
                 u.getPayload(), u.getGoldAnswer(), u.getGoldExplanation(), u.isExemplar(),
                 u.getSource(), u.getStatus(), u.getJudgmentCount(),
                 u.getPromotedByUserId(), null, u.getPromotedFromJudgmentId(),
-                null, null, null);
+                null, null, null, null);
     }
 
     public static AdminUnitDto from(Unit u, String promotedByUsername) {
@@ -31,7 +33,7 @@ public record AdminUnitDto(
                 u.getPayload(), u.getGoldAnswer(), u.getGoldExplanation(), u.isExemplar(),
                 u.getSource(), u.getStatus(), u.getJudgmentCount(),
                 u.getPromotedByUserId(), promotedByUsername, u.getPromotedFromJudgmentId(),
-                null, null, null);
+                null, null, null, null);
     }
 
     /** With denormalized username + per-unit gold agreement counts and breakdown. */
@@ -42,6 +44,13 @@ public record AdminUnitDto(
                 u.getPayload(), u.getGoldAnswer(), u.getGoldExplanation(), u.isExemplar(),
                 u.getSource(), u.getStatus(), u.getJudgmentCount(),
                 u.getPromotedByUserId(), promotedByUsername, u.getPromotedFromJudgmentId(),
-                goldMatches, goldMismatches, breakdown);
+                goldMatches, goldMismatches, breakdown, null);
+    }
+
+    /** Copy without the promoter's user id and username; carries the per-job pseudonym instead. */
+    public AdminUnitDto withPromoterPseudonym(String pseudonym) {
+        return new AdminUnitDto(id, jobId, externalId, payload, goldAnswer, goldExplanation, exemplar,
+                source, status, judgmentCount, null, null, promotedFromJudgmentId,
+                goldMatches, goldMismatches, goldJudgmentBreakdown, pseudonym);
     }
 }

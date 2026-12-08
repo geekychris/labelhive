@@ -25,10 +25,12 @@ public class ServiceTokenController {
 
     /** Body: {"name": "survey-app"}. The plaintext token is in the response once and cannot be read again. */
     @PostMapping
-    public Map<String, Object> issue(@RequestBody Map<String, String> body) {
-        String name = body.get("name");
+    public Map<String, Object> issue(@RequestBody Map<String, Object> body) {
+        Object rawName = body.get("name");
+        String name = rawName instanceof String s ? s : null;
+        boolean withIdentity = ApiTokenController.flag(body.get("includeWorkerIdentity"));
         if (name == null || name.isBlank()) throw new IllegalArgumentException("name is required");
-        ApiTokens.Issued i = tokens.issue(name.trim(), null, ApiTokenScope.SERVICE);
+        ApiTokens.Issued i = tokens.issue(name.trim(), null, ApiTokenScope.SERVICE, withIdentity);
         Map<String, Object> out = summary(i.token());
         out.put("token", i.plaintext());
         return out;
@@ -52,6 +54,7 @@ public class ServiceTokenController {
         m.put("id", t.getId());
         m.put("name", t.getName());
         m.put("scope", t.getScope());
+        m.put("includeWorkerIdentity", t.isIncludeWorkerIdentity());
         m.put("revoked", t.isRevoked());
         return m;
     }

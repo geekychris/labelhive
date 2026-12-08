@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from '../api/client';
+import { parseGoldCadence } from '../api/goldCadence';
 import type { EndOfWorkMessageCode, Job, VariantField } from '../api/types';
 import { VariantConfigForm } from './VariantConfigForm';
 import { DisplayTemplateEditor } from './DisplayTemplateEditor';
@@ -42,6 +43,8 @@ export function JobSettingsPanel({ job, samplePayload }: { job: Job; samplePaylo
     },
   });
 
+  const [cadenceText, setCadenceText] = useState(String(job.goldCadence ?? 3));
+
   const set = <K extends keyof Job>(k: K, v: Job[K]) => setDraft(d => ({ ...d, [k]: v }));
 
   const dirty = JSON.stringify(draft) !== JSON.stringify({
@@ -69,12 +72,15 @@ export function JobSettingsPanel({ job, samplePayload }: { job: Job; samplePaylo
       <div className="p-5 space-y-6">
         <Group title="Worker feed">
           <Field label="Gold cadence">
-            <input type="number" min={1} className="rounded border border-slate-300 p-2 text-sm w-28"
-                   value={draft.goldCadence ?? 3}
-                   onChange={e => set('goldCadence', +e.target.value as any)} />
+            <input type="number" min={0} className="rounded border border-slate-300 p-2 text-sm w-28"
+                   value={cadenceText}
+                   onChange={e => {
+                     setCadenceText(e.target.value);
+                     set('goldCadence', parseGoldCadence(e.target.value) as any);   // empty = default 3, never 0
+                   }} />
             <p className="text-xs text-slate-500 mt-1">
               1 gold mixed in per N non-gold tasks. <b>3</b> ≈ 25% gold; <b>4</b> ≈ 20% gold.
-              The worker can't tell which is which.
+              The worker can't tell which is which. <b>0</b> = no gold at all (a light job).
             </p>
           </Field>
           <Field label="Tasks per page">

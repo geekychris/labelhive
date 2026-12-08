@@ -17,6 +17,7 @@ package com.datalabel.sdk;
  *   <li>{@link #SEARCH_RELEVANCE}     — graded query/result relevance (per-query NDCG).</li>
  *   <li>{@link #SPAN_ANNOTATION}      — pick spans inside a text (NER, keyword tagging).</li>
  *   <li>{@link #BOUNDING_BOX}         — draw boxes on an image.</li>
+ *   <li>{@link #FACE_IDENTIFY}        — "who is this?": pick one of per-item candidate names, type a new name, or an extra choice.</li>
  * </ul>
  */
 public final class TemplateType {
@@ -27,6 +28,8 @@ public final class TemplateType {
     public static final String SEARCH_RELEVANCE     = "SEARCH_RELEVANCE";
     public static final String SPAN_ANNOTATION      = "SPAN_ANNOTATION";
     public static final String BOUNDING_BOX         = "BOUNDING_BOX";
+
+    public static final String FACE_IDENTIFY        = "FACE_IDENTIFY";
 
     private TemplateType() {}
 }

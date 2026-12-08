@@ -151,4 +151,35 @@ class TaskFeedServiceTest {
         }
         assertThat(firstSlotIsGold).isLessThan(180).isGreaterThan(5);
     }
+
+    @Test void lightJobServesNonGoldWithoutAnyGold() {
+        when(jobs.findById(1L)).thenReturn(Optional.of(job(0, 4)));
+        mockNonGoldPool(2000, 50);
+        List<Unit> page = svc.nextPageFor(1L, 10L, 4);
+        assertThat(page).hasSize(4);
+        assertThat(page).allMatch(u -> u.getId() >= 2000);
+        verify(units, never()).findRandomGoldNotJudgedBy(anyLong(), anyLong(), anyInt());
+    }
+
+    @Test void lightJobWithNothingLeftIsEmpty() {
+        when(jobs.findById(1L)).thenReturn(Optional.of(job(0, 4)));
+        mockNonGoldPool(2000, 0);
+        assertThat(svc.nextPageFor(1L, 10L, 4)).isEmpty();
+    }
+
+    @Test void lightJobIsServedEvenToAQuarantinedWorker() {
+        when(jobs.findById(1L)).thenReturn(Optional.of(job(0, 4)));
+        WorkerTrust t = new WorkerTrust(); t.setStatus(TrustStatus.QUARANTINED);
+        when(trusts.findByUserIdAndJobId(10L, 1L)).thenReturn(Optional.of(t));
+        mockNonGoldPool(2000, 50);
+        assertThat(svc.nextPageFor(1L, 10L, 4)).hasSize(4);
+        verifyNoInteractions(trusts);
+    }
+
+    @Test void nonLightJobStillQuarantines() {
+        when(jobs.findById(1L)).thenReturn(Optional.of(job(3, 4)));
+        WorkerTrust t = new WorkerTrust(); t.setStatus(TrustStatus.QUARANTINED);
+        when(trusts.findByUserIdAndJobId(10L, 1L)).thenReturn(Optional.of(t));
+        assertThat(svc.nextPageFor(1L, 10L, 4)).isEmpty();
+    }
 }

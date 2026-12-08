@@ -144,6 +144,7 @@ client.
 | `SEARCH_RELEVANCE`    | `{grade}` (per query+result pair)            | ordinal partial credit + per-query NDCG report |
 | `SPAN_ANNOTATION`     | `{spans: [{start,end,label}]}`               | token-level F1          |
 | `BOUNDING_BOX`        | `{boxes: [{x,y,w,h,label}]}`                 | mean best-IOU per box   |
+| `FACE_IDENTIFY`       | `{candidateId}` / `{newName}` / `{choice}` / `{skip: true}` | normalised exact match |
 
 ## Building a job
 
@@ -302,8 +303,17 @@ python examples/01_inspect_templates.py
 | 05 pull reports            | Agreement / monitor / gold-mistake views |
 | 06 export for training     | Pull every unit + judgment as JSONL      |
 | 07 clone job               | All three clone modes                    |
+| 09 face identify light job | Service token: light job, items, incremental results, archive |
 
 The MCP server exposes the same surface to LLM agents (see *MCP* below).
+
+### Light jobs (service callers)
+
+A job with `goldCadence: 0`, `minJudgments = maxJudgments = 1` needs no gold: nothing is mixed in, no worker is
+gated or quarantined, and an item is done after one answer (a second answer is rejected). Omitting `goldCadence`
+still means 3. Pair it with `FACE_IDENTIFY` ([docs/templates/FACE_IDENTIFY.md](docs/templates/FACE_IDENTIFY.md))
+for "who is this?" questions from other apps; example 09 shows the whole loop. Answers to archived items are
+rejected.
 
 ## Dataset format and validation
 
@@ -341,6 +351,21 @@ GET    /api/templates/{type}                 variant + payload schemas
 POST   /api/templates/{type}/validate-dataset dry-run a dataset against the template's validators
 
 GET    /api/jobs/{id}/export                 bulk export: each unit with all of its judgments
+POST   /api/jobs/{id}/units/bulk             idempotent import keyed by externalId (max 5000)
+POST   /api/jobs/{id}/units/archive          body: {externalIds:[...]}; stop serving those items (max 5000, idempotent)
+                                             -> {archived, alreadyArchived, notFound}; SERVICE token or session only
+GET    /api/jobs/{id}/results                per-item consensus report (?after=&limit=)
+GET    /api/jobs/{id}/results?since=<cursor>&limit=N
+                                             incremental judgments, each exactly once, oldest first:
+                                             {judgments:[{cursor, judgment_id, unit_id, external_id, answer,
+                                             worker, was_gold, created_at}], next_cursor}.
+                                             `worker` is an opaque per-job pseudonym; real identity (worker_sub,
+                                             worker_username) only for admin sessions and tokens created with
+                                             includeWorkerIdentity=true (docs/AUTH.md). A deleted judgment comes back
+                                             as a tombstone row {cursor, deleted:true, judgment_id, unit_id,
+                                             external_id}. Light-job skips never appear. `since=` (empty) starts from
+                                             the beginning; pass next_cursor back; a cursor ahead of the job is a 400.
+                                             Works with a read-only job token.
 
 GET    /api/jobs/{id}/reports/agreement      mean pairwise agreement, NDCG (search), trust roll-up
 GET    /api/jobs/{id}/reports/monitor        live completeness + per-worker leaderboard

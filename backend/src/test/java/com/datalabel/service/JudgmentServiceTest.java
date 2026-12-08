@@ -20,6 +20,7 @@ import java.util.Optional;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyList;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.Mockito.*;
 
@@ -129,7 +130,7 @@ class JudgmentServiceTest {
         when(judgments.findByUnitIdAndUserId(anyLong(), anyLong())).thenReturn(Optional.empty());
         Unit other = unit(null);
         other.setId(101L);
-        when(units.findByJobIdAndStatus(1L, UnitStatus.OPEN)).thenReturn(List.of(other));
+        when(units.existsOpenNonGoldOtherThan(1L, 100L)).thenReturn(true); // another non-gold unit is still open
 
         svc.submit(100L, 10L, j("{\"choice\":\"yes\"}"), 1);
         verify(events, never()).publishEvent(any(Object.class));
@@ -141,7 +142,7 @@ class JudgmentServiceTest {
         last.setId(103L);
         last.setJudgmentCount(2);
         when(units.findById(103L)).thenReturn(Optional.of(last));
-        when(units.findByJobIdAndStatus(1L, UnitStatus.OPEN)).thenReturn(List.of(gold, last));
+        when(units.existsOpenNonGoldOtherThan(1L, 103L)).thenReturn(false); // only a gold unit is left open
         when(units.countByJobId(1L)).thenReturn(3L);
         svc.submit(103L, 11L, j("{\"choice\":\"yes\"}"), 1);
         ArgumentCaptor<Object> ev = ArgumentCaptor.forClass(Object.class);
@@ -163,5 +164,177 @@ class JudgmentServiceTest {
 
         assertThatThrownBy(() -> svc.submit(100L, 10L, j("{\"choice\":\"maybe\"}"), 0))
                 .isInstanceOf(IllegalArgumentException.class);
+    }
+
+    private Job lightJob() {
+        Job job = job();
+        job.setGoldCadence(0); job.setMinJudgments(1); job.setMaxJudgments(1);
+        return job;
+    }
+
+    @Test void lightJobOneAnswerCompletesTheUnitWithNoTrustRow() {
+        when(jobs.findById(1L)).thenReturn(Optional.of(lightJob()));
+        Unit u = unit(null); u.setJudgmentsNeeded(1);
+        when(units.findById(100L)).thenReturn(Optional.of(u));
+        when(judgments.findByUnitIdAndUserId(100L, 10L)).thenReturn(Optional.empty());
+        when(jobs.bumpJudgmentSeq(1L)).thenReturn(1);
+        when(jobs.currentJudgmentSeq(1L)).thenReturn(42L);
+
+        Judgment out = svc.submit(100L, 10L, j("{\"choice\":\"yes\"}"), 5);
+
+        assertThat(u.getStatus()).isEqualTo(UnitStatus.COMPLETED);
+        assertThat(out.getSeq()).isEqualTo(42L);
+        assertThat(out.getJobId()).isEqualTo(1L);
+        verify(trust, never()).recordGoldOutcome(anyLong(), anyLong(), anyBoolean());
+        verify(units).lockForUpdate(100L);
+    }
+
+    @Test void lightJobRejectsASecondAnswerToACompletedUnit() {
+        when(jobs.findById(1L)).thenReturn(Optional.of(lightJob()));
+        Unit u = unit(null); u.setJudgmentsNeeded(1); u.setJudgmentCount(1); u.setStatus(UnitStatus.COMPLETED);
+        when(units.findById(100L)).thenReturn(Optional.of(u));
+        assertThatThrownBy(() -> svc.submit(100L, 11L, j("{\"choice\":\"yes\"}"), 5))
+                .isInstanceOf(IllegalStateException.class).hasMessageContaining("already answered");
+        verify(judgments, never()).save(any());
+    }
+
+    @Test void answerToAnArchivedUnitIsRejected() {
+        Unit u = unit(null); u.setStatus(UnitStatus.ARCHIVED);
+        when(units.findById(100L)).thenReturn(Optional.of(u));
+        assertThatThrownBy(() -> svc.submit(100L, 10L, j("{\"choice\":\"yes\"}"), 5))
+                .isInstanceOf(IllegalStateException.class).hasMessageContaining("archived");
+        verify(judgments, never()).save(any());
+    }
+
+    // ---- SURVEY-9 rework: lock scope, skip ----
+
+    @Test void unitIsWrittenBeforeTheSeqBumpAndTheJudgmentInsertIsLast() {
+        when(units.findById(100L)).thenReturn(Optional.of(unit(null)));
+        when(judgments.findByUnitIdAndUserId(100L, 10L)).thenReturn(Optional.empty());
+        when(jobs.bumpJudgmentSeq(1L)).thenReturn(1);
+        when(jobs.currentJudgmentSeq(1L)).thenReturn(42L);
+
+        Judgment out = svc.submit(100L, 10L, j("{\"choice\":\"yes\"}"), 1);
+
+        org.mockito.InOrder order = inOrder(units, trust, jobs, judgments);
+        order.verify(units).lockForUpdate(100L);
+        order.verify(units).save(any(Unit.class));
+        order.verify(units).flush();
+        order.verify(jobs).bumpJudgmentSeq(1L);
+        order.verify(jobs).currentJudgmentSeq(1L);
+        order.verify(judgments).save(any(Judgment.class));
+        order.verifyNoMoreInteractions();
+        assertThat(out.getSeq()).isEqualTo(42L);
+    }
+
+    @Test void goldOutcomeIsRecordedBeforeTheJobLockIsTaken() {
+        when(units.findById(100L)).thenReturn(Optional.of(unit(j("{\"choice\":\"yes\"}"))));
+        when(judgments.findByUnitIdAndUserId(100L, 10L)).thenReturn(Optional.empty());
+        svc.submit(100L, 10L, j("{\"choice\":\"yes\"}"), 1);
+        org.mockito.InOrder order = inOrder(trust, jobs);
+        order.verify(trust).recordGoldOutcome(10L, 1L, true);
+        order.verify(jobs).bumpJudgmentSeq(1L);
+    }
+
+    @Test void completionNeverScansOpenUnits() {
+        org.springframework.context.ApplicationEventPublisher events = mock(org.springframework.context.ApplicationEventPublisher.class);
+        svc.setEvents(events);
+        Unit u = unit(null); u.setJudgmentCount(2);
+        when(units.findById(100L)).thenReturn(Optional.of(u));
+        when(judgments.findByUnitIdAndUserId(100L, 10L)).thenReturn(Optional.empty());
+        svc.submit(100L, 10L, j("{\"choice\":\"yes\"}"), 1);
+        verify(units, never()).findByJobIdAndStatus(any(), any());
+        verify(units).existsOpenNonGoldOtherThan(1L, 100L);
+    }
+
+    private Job lightFaceJob() {
+        Job job = new Job();
+        job.setId(1L);
+        job.setTemplateType(TemplateType.FACE_IDENTIFY);
+        job.setTemplateConfig(j("{}"));
+        job.setGoldCadence(0);
+        job.setMinJudgments(1); job.setMaxJudgments(1);
+        return job;
+    }
+
+    private JudgmentService faceSvc(com.datalabel.repository.UnitSkipRepository skips) {
+        JudgmentService s = new JudgmentService(judgments, units, jobs,
+                new TemplateRegistry(List.of(new MultipleChoiceTemplate(), new com.datalabel.template.types.FaceIdentifyTemplate())),
+                trust, promotion);
+        s.setUnitSkips(skips);
+        return s;
+    }
+
+    @Test void skipOnALightJobIsNotAJudgmentAndLeavesTheUnitOpen() {
+        var skips = mock(com.datalabel.repository.UnitSkipRepository.class);
+        when(jobs.findById(1L)).thenReturn(Optional.of(lightFaceJob()));
+        Unit u = unit(null); u.setPayload(j("{\"images\":[\"a\"]}"));
+        when(units.findById(100L)).thenReturn(Optional.of(u));
+        when(judgments.findByUnitIdAndUserId(100L, 10L)).thenReturn(Optional.empty());
+
+        Judgment out = faceSvc(skips).submit(100L, 10L, j("{\"skip\":true}"), 1);
+
+        assertThat(out.getId()).isNull();
+        verify(skips).record(100L, 10L);
+        verify(judgments, never()).save(any(Judgment.class));
+        verify(jobs, never()).bumpJudgmentSeq(anyLong());
+        verify(units, never()).save(any(Unit.class));
+        assertThat(u.getJudgmentCount()).isZero();
+        assertThat(u.getStatus()).isEqualTo(UnitStatus.OPEN);
+    }
+
+    @Test void anAnswerOnALightJobStillCompletesTheUnit() {
+        var skips = mock(com.datalabel.repository.UnitSkipRepository.class);
+        when(jobs.findById(1L)).thenReturn(Optional.of(lightFaceJob()));
+        Unit u = unit(null); u.setPayload(j("{\"images\":[\"a\"],\"candidates\":[{\"id\":\"p1\",\"name\":\"Ada\"}]}"));
+        when(units.findById(100L)).thenReturn(Optional.of(u));
+        when(judgments.findByUnitIdAndUserId(100L, 10L)).thenReturn(Optional.empty());
+
+        faceSvc(skips).submit(100L, 10L, j("{\"candidateId\":\"p1\"}"), 1);
+
+        verifyNoInteractions(skips);
+        assertThat(u.getStatus()).isEqualTo(UnitStatus.COMPLETED);
+        assertThat(u.getJudgmentCount()).isEqualTo(1);
+    }
+
+    @Test void skipOnANonLightJobStaysAJudgment() {
+        // A multiple-choice job (cadence default 3): no template treats anything as a skip, behaviour unchanged.
+        when(units.findById(100L)).thenReturn(Optional.of(unit(null)));
+        when(judgments.findByUnitIdAndUserId(100L, 10L)).thenReturn(Optional.empty());
+        svc.submit(100L, 10L, j("{\"choice\":\"yes\"}"), 1);
+        verify(judgments).save(any(Judgment.class));
+    }
+
+    private Job autoPromoteJob() {
+        Job job = job();
+        job.setMinJudgments(1); job.setMaxJudgments(1);
+        job.setAutoPromoteToGold(true);
+        return job;
+    }
+
+    @Test void promotedFromJudgmentIdIsSetOnlyWhenPromotionCreditedThisJudgment() {
+        when(jobs.findById(1L)).thenReturn(Optional.of(autoPromoteJob()));
+        Unit u = unit(null); u.setJudgmentsNeeded(1);
+        u.setSource(UnitSource.PROMOTED); u.setPromotedByUserId(10L);
+        when(units.findById(100L)).thenReturn(Optional.of(u));
+        when(judgments.findByUnitIdAndUserId(100L, 10L)).thenReturn(Optional.empty());
+        when(promotion.maybePromote(any(Unit.class), any(Job.class), anyList())).thenReturn(true);
+
+        svc.submit(100L, 10L, j("{\"choice\":\"yes\"}"), 1);
+
+        assertThat(u.getPromotedFromJudgmentId()).isEqualTo(999L);
+    }
+
+    @Test void aUnitAnAdminPromotedByHandKeepsItsAttributionWhenThatAdminLaterAnswers() {
+        when(jobs.findById(1L)).thenReturn(Optional.of(autoPromoteJob()));
+        Unit u = unit(null); u.setJudgmentsNeeded(1);
+        u.setSource(UnitSource.PROMOTED); u.setPromotedByUserId(10L); u.setPromotedFromJudgmentId(null);
+        when(units.findById(100L)).thenReturn(Optional.of(u));
+        when(judgments.findByUnitIdAndUserId(100L, 10L)).thenReturn(Optional.empty());
+        when(promotion.maybePromote(any(Unit.class), any(Job.class), anyList())).thenReturn(false);
+
+        svc.submit(100L, 10L, j("{\"choice\":\"yes\"}"), 1);
+
+        assertThat(u.getPromotedFromJudgmentId()).isNull();
     }
 }

@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useParams, useSearchParams } from 'react-router-dom';
-import { api } from '../../api/client';
+import { api, ApiError } from '../../api/client';
 import type { TaskPage, WorkerUnit } from '../../api/types';
 import { renderers } from '../../sdk/renderers';
 import { useShortcuts } from '../../sdk/renderers/useShortcuts';
@@ -59,16 +59,22 @@ export function TaskView() {
     setFocusedIndex(0);
   }, [page.data?.tasks?.map(t => t.id).join(',')]);
 
+  // Each task is submitted on its own. Light jobs serve without reservation, so another worker may have answered
+  // the same item first: that task gets a 409, which here means "done", not "failed". Whatever happens, the page
+  // is refetched in onSettled, otherwise a retry would resend answers the server already has ("already judged").
   const submit = useMutation({
     mutationFn: async () => {
       if (!page.data) return;
       const ms = Date.now() - startedAt;
-      await Promise.all(page.data.tasks.map(t =>
+      const results = await Promise.allSettled(page.data.tasks.map(t =>
         answers[t.id] !== undefined
           ? api.submit(jobId, t.id, answers[t.id], ms)
           : Promise.resolve()));
+      const failed = results.find(
+        (r): r is PromiseRejectedResult => r.status === 'rejected' && !(r.reason instanceof ApiError && r.reason.status === 409));
+      if (failed) throw failed.reason;
     },
-    onSuccess: async () => {
+    onSettled: async () => {
       await qc.invalidateQueries({ queryKey: ['next-page', jobId] });
     },
   });

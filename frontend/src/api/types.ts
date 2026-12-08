@@ -10,6 +10,7 @@ export type TemplateType =
   | 'SEARCH_RELEVANCE'
   | 'SPAN_ANNOTATION'
   | 'BOUNDING_BOX'
+  | 'FACE_IDENTIFY'
   | (string & {});
 
 export type EndOfWorkMessageCode = 'COME_BACK_LATER' | 'COMPLETE';

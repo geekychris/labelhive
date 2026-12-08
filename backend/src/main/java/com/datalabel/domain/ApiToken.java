@@ -27,6 +27,13 @@ public class ApiToken {
     @Builder.Default
     private ApiTokenScope scope = ApiTokenScope.JOB_READ;
 
+    /**
+     * Whether {@code /results?since=} rows carry the real worker identity (sub, username) instead of only the
+     * opaque per-job pseudonym. Off by default; set explicitly when the caller must know who labelled what.
+     */
+    @Column(name = "include_worker_identity", nullable = false)
+    private boolean includeWorkerIdentity;
+
     @Column(name = "created_at", nullable = false, updatable = false, insertable = false)
     private Instant createdAt;
 
