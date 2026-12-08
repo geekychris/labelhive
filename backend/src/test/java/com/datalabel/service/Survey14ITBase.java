@@ -24,11 +24,13 @@ import java.util.UUID;
  */
 @SpringBootTest
 abstract class Survey14ITBase {
-    static boolean dockerAvailable() { return DockerClientFactory.instance().isDockerAvailable(); }
+    /** Set LABELHIVE_IT_JDBC_URL (+ _USER, _PASSWORD) to run these ITs against an existing empty Postgres when Docker is absent. */
+    static final String EXT_URL = System.getenv("LABELHIVE_IT_JDBC_URL");
+    static boolean dockerAvailable() { return EXT_URL != null || DockerClientFactory.instance().isDockerAvailable(); }
 
     private static final PostgreSQLContainer<?> PG;
     static {
-        if (DockerClientFactory.instance().isDockerAvailable()) {
+        if (EXT_URL == null && DockerClientFactory.instance().isDockerAvailable()) {
             PG = new PostgreSQLContainer<>("postgres:16-alpine").withDatabaseName("datalabel").withUsername("datalabel")
                     .withPassword(UUID.randomUUID().toString());
             PG.start();
@@ -40,9 +42,9 @@ abstract class Survey14ITBase {
         r.add("datalabel.oidc.issuer", () -> "https://auth.example.test");
         r.add("datalabel.oidc.client-secret", () -> "test-only-not-a-secret");
         r.add("datalabel.oidc.client-id", () -> "labelhive-test");
-        r.add("spring.datasource.url", () -> PG == null ? "" : PG.getJdbcUrl());
-        r.add("spring.datasource.username", () -> PG == null ? "" : PG.getUsername());
-        r.add("spring.datasource.password", () -> PG == null ? "" : PG.getPassword());
+        r.add("spring.datasource.url", () -> PG == null ? (EXT_URL == null ? "" : EXT_URL) : PG.getJdbcUrl());
+        r.add("spring.datasource.username", () -> PG == null ? System.getenv().getOrDefault("LABELHIVE_IT_JDBC_USER", "") : PG.getUsername());
+        r.add("spring.datasource.password", () -> PG == null ? System.getenv().getOrDefault("LABELHIVE_IT_JDBC_PASSWORD", "") : PG.getPassword());
     }
 
     @Autowired ObjectMapper mapper;
