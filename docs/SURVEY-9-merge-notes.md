@@ -13,3 +13,5 @@
   in `RestExceptionHandler`, so the worker UI and the race-test loser see 409, not 500.
 - `Job.goldCadence` is now `Integer` (omitted = 3, 0 = light). JSON for existing callers is unchanged.
 - V12 backfills `judgment.job_id/seq` and builds a unique index non-concurrently, which locks `judgment` briefly.
+- `k8s/20-backend.yaml` uses `strategy: Recreate` (replicas 1) so an old pod cannot insert judgments with null
+  `job_id`/`seq` during a rolling deploy after V12 has run.
