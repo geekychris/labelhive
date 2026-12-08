@@ -57,6 +57,7 @@ with LabelHive("http://localhost:8080", user="demo") as hive:
 | [`examples/05_pull_reports.py`](examples/05_pull_reports.py) | Agreement / monitor / per-worker gold mistakes. |
 | [`examples/06_export_for_training.py`](examples/06_export_for_training.py) | Pull every unit + every judgment for a job. |
 | [`examples/07_clone_job.py`](examples/07_clone_job.py) | Clone with each combination of include-units / include-gold. |
+| [`examples/09_face_identify_light_job.py`](examples/09_face_identify_light_job.py) | A service token creates a light `FACE_IDENTIFY` job, pushes items, polls answers with `since`, archives by external id. |
 
 ## Auth model
 
@@ -98,3 +99,16 @@ print(result["summary"])         # {'total': 2, 'valid': 1, 'invalid': 1, 'withG
 for err in result["errors"]:
     print(err)                    # {'index': 1, 'error': 'invalid choice: maybe'}
 ```
+
+## Service callers: light jobs, incremental results, archive
+
+```python
+hive = LabelHive("https://labelhive.example", token="lh_...")          # service token (Bearer)
+hive.bulk_import_units(job_id, items)                                    # idempotent, keyed by externalId
+page = hive.judgments_since(job_id, "", limit=500)                       # {judgments: [...], next_cursor}
+page = hive.judgments_since(job_id, page["next_cursor"])                 # each judgment exactly once
+hive.archive_units(job_id, ["photo-1"])                                  # no longer served; idempotent
+```
+
+`gold_cadence=0` with `min_judgments=max_judgments=1` makes a *light* job. A read-only (`JOB_READ`) token can call
+`judgments_since` / `results` for its own job.

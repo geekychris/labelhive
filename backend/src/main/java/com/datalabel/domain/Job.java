@@ -46,10 +46,11 @@ public class Job {
     /**
      * Gold injection cadence: exactly one gold mixed in per {@code goldCadence}
      * non-gold tasks (the worker can't tell which is which). Cadence=3 means
-     * ~25% gold (1 gold per 3 non-gold).
+     * ~25% gold (1 gold per 3 non-gold). {@code null} (omitted) means the default of 3;
+     * an explicit {@code 0} makes a <em>light</em> job: no gold is mixed in and none is needed to start.
      */
     @Column(name = "gold_cadence", nullable = false)
-    private int goldCadence;
+    private Integer goldCadence;
 
     /** How many tasks the worker UI fetches per page. Tunes UX per task type. */
     @Column(name = "tasks_per_page", nullable = false)

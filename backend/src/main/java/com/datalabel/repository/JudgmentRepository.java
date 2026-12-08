@@ -10,6 +10,9 @@ import java.util.Optional;
 
 public interface JudgmentRepository extends JpaRepository<Judgment, Long> {
 
+    /** The incremental-results feed: judgments of a job after cursor {@code seq}, in commit order. */
+    List<Judgment> findByJobIdAndSeqGreaterThanOrderBySeqAsc(Long jobId, Long seq, org.springframework.data.domain.Pageable page);
+
     Optional<Judgment> findByUnitIdAndUserId(Long unitId, Long userId);
 
     List<Judgment> findByUnitId(Long unitId);

@@ -65,7 +65,7 @@ export function JobDetail() {
       <JobNav jobId={jobId} />
       <div className="text-xs text-slate-500 flex gap-4 flex-wrap items-center">
         <span>units {job.data.totalUnits} ({job.data.goldUnits} gold)</span>
-        <span>1 gold per {j.goldCadence} non-gold</span>
+        <span>{j.goldCadence === 0 ? "no gold (light job)" : `1 gold per ${j.goldCadence} non-gold`}</span>
         <span>{j.tasksPerPage}/page</span>
         <Link className="text-indigo-700 hover:underline" to={`/work/${jobId}`}>start labeling →</Link>
         <button onClick={() => setCloneOpen(true)} disabled={clone.isPending} className="text-indigo-700 hover:underline">

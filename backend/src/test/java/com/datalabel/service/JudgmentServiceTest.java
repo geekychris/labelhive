@@ -164,4 +164,44 @@ class JudgmentServiceTest {
         assertThatThrownBy(() -> svc.submit(100L, 10L, j("{\"choice\":\"maybe\"}"), 0))
                 .isInstanceOf(IllegalArgumentException.class);
     }
+
+    private Job lightJob() {
+        Job job = job();
+        job.setGoldCadence(0); job.setMinJudgments(1); job.setMaxJudgments(1);
+        return job;
+    }
+
+    @Test void lightJobOneAnswerCompletesTheUnitWithNoTrustRow() {
+        when(jobs.findById(1L)).thenReturn(Optional.of(lightJob()));
+        Unit u = unit(null); u.setJudgmentsNeeded(1);
+        when(units.findById(100L)).thenReturn(Optional.of(u));
+        when(judgments.findByUnitIdAndUserId(100L, 10L)).thenReturn(Optional.empty());
+        when(jobs.bumpJudgmentSeq(1L)).thenReturn(1);
+        when(jobs.currentJudgmentSeq(1L)).thenReturn(42L);
+
+        Judgment out = svc.submit(100L, 10L, j("{\"choice\":\"yes\"}"), 5);
+
+        assertThat(u.getStatus()).isEqualTo(UnitStatus.COMPLETED);
+        assertThat(out.getSeq()).isEqualTo(42L);
+        assertThat(out.getJobId()).isEqualTo(1L);
+        verify(trust, never()).recordGoldOutcome(anyLong(), anyLong(), anyBoolean());
+        verify(units).lockForUpdate(100L);
+    }
+
+    @Test void lightJobRejectsASecondAnswerToACompletedUnit() {
+        when(jobs.findById(1L)).thenReturn(Optional.of(lightJob()));
+        Unit u = unit(null); u.setJudgmentsNeeded(1); u.setJudgmentCount(1); u.setStatus(UnitStatus.COMPLETED);
+        when(units.findById(100L)).thenReturn(Optional.of(u));
+        assertThatThrownBy(() -> svc.submit(100L, 11L, j("{\"choice\":\"yes\"}"), 5))
+                .isInstanceOf(IllegalStateException.class).hasMessageContaining("already answered");
+        verify(judgments, never()).save(any());
+    }
+
+    @Test void answerToAnArchivedUnitIsRejected() {
+        Unit u = unit(null); u.setStatus(UnitStatus.ARCHIVED);
+        when(units.findById(100L)).thenReturn(Optional.of(u));
+        assertThatThrownBy(() -> svc.submit(100L, 10L, j("{\"choice\":\"yes\"}"), 5))
+                .isInstanceOf(IllegalStateException.class).hasMessageContaining("archived");
+        verify(judgments, never()).save(any());
+    }
 }

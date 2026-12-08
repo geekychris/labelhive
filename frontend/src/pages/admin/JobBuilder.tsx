@@ -158,11 +158,11 @@ export function JobBuilder() {
       {step === 3 && (
         <div className="grid grid-cols-2 gap-4">
           <label className="text-sm">Gold cadence
-            <input type="number" min={1} className="w-full rounded border-slate-300 border p-2" value={goldCadence}
+            <input type="number" min={0} className="w-full rounded border-slate-300 border p-2" value={goldCadence}
                    onChange={e => setGoldCadence(+e.target.value)} />
             <p className="text-xs text-slate-500">
               1 gold mixed in per N non-gold tasks. <b>3</b> ≈ 25% gold;
-              <b> 4</b> ≈ 20% gold. Worker can't tell which is which.
+              <b> 4</b> ≈ 20% gold. Worker can't tell which is which. <b>0</b> = no gold at all (a light job).
             </p>
           </label>
           <label className="text-sm">Tasks per page

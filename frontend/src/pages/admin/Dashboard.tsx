@@ -30,7 +30,7 @@ export function Dashboard() {
             </div>
             {j.description && <div className="text-sm text-slate-600 mt-1">{j.description}</div>}
             <div className="mt-2 text-xs text-slate-500 flex gap-4 flex-wrap">
-              <span>1 gold per {j.goldCadence} non-gold</span>
+              <span>{j.goldCadence === 0 ? "no gold (light job)" : `1 gold per ${j.goldCadence} non-gold`}</span>
               <span>{j.tasksPerPage}/page</span>
               <span>{j.minJudgments === j.maxJudgments
                 ? `${j.minJudgments} judgments/unit`

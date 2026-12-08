@@ -45,6 +45,7 @@ import { ImageClassificationRenderer } from './ImageClassificationRenderer';
 import { SearchRelevanceRenderer } from './SearchRelevanceRenderer';
 import { SpanAnnotationRenderer } from './SpanAnnotationRenderer';
 import { BoundingBoxRenderer } from './BoundingBoxRenderer';
+import { FaceIdentifyRenderer } from './FaceIdentifyRenderer';
 
 /**
  * Built-in renderers. Add a new entry here to register a new annotation type:
@@ -60,6 +61,7 @@ export const rendererRegistry: Renderer[] = [
   defineRenderer({ type: 'SEARCH_RELEVANCE',     render: SearchRelevanceRenderer }),
   defineRenderer({ type: 'SPAN_ANNOTATION',      render: SpanAnnotationRenderer }),
   defineRenderer({ type: 'BOUNDING_BOX',         render: BoundingBoxRenderer }),
+  defineRenderer({ type: 'FACE_IDENTIFY',        render: FaceIdentifyRenderer }),
 ];
 
 /** Convenience map keyed by id, built from {@link rendererRegistry}. */

@@ -21,7 +21,7 @@ import java.util.regex.Pattern;
  * <ul>
  *   <li>{@code JOB_READ}: GET only, under {@code /api/jobs/{its job}}, except the task feed and token admin.</li>
  *   <li>{@code SERVICE}: {@code POST /api/jobs}, and on a job <em>that token created</em>: read the job, its units and
- *       results, and bulk-import units. Nothing else (no tasks, tokens, users, admin, clone, update, delete, export).</li>
+ *       results, bulk-import units and archive units by external id. Nothing else (no tasks, tokens, users, admin, clone, update, delete, export).</li>
  * </ul>
  * Anything else is 403.
  */
@@ -91,7 +91,7 @@ public class ApiTokenFilter extends OncePerRequestFilter {
         boolean route =
                 ("GET".equals(method) && (rest.isEmpty() || rest.equals("/units") || rest.equals("/results")
                         || UNIT_PATH.matcher(rest).matches()))
-                || ("POST".equals(method) && rest.equals("/units/bulk"));
+                || ("POST".equals(method) && (rest.equals("/units/bulk") || rest.equals("/units/archive")));
         if (!route || jobs == null) return false;
         long jobId = Long.parseLong(m.group(1));
         return jobs.findById(jobId).map(j -> t.getId() != null && t.getId().equals(j.getCreatedByTokenId())).orElse(false);

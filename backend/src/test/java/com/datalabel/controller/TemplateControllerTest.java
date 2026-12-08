@@ -116,4 +116,17 @@ class TemplateControllerTest {
                 .andExpect(jsonPath("$.ok").value(false))
                 .andExpect(jsonPath("$.errors[0].at").value("config"));
     }
+
+    @Test void faceIdentifyIsListedWithSchemas() throws Exception {
+        var registry = new TemplateRegistry(List.of(new MultipleChoiceTemplate(),
+                new com.datalabel.template.types.FaceIdentifyTemplate()));
+        var mvc2 = MockMvcBuilders.standaloneSetup(new TemplateController(registry))
+                .setControllerAdvice(new RestExceptionHandler()).build();
+        mvc2.perform(get("/api/templates")).andExpect(status().isOk())
+                .andExpect(jsonPath("$[*].type", org.hamcrest.Matchers.hasItem("FACE_IDENTIFY")));
+        mvc2.perform(get("/api/templates/FACE_IDENTIFY")).andExpect(status().isOk())
+                .andExpect(jsonPath("$.variantSchema.fields[0].name").value("allowNewName"))
+                .andExpect(jsonPath("$.payloadSchema.requiredFields[0]").value("images"))
+                .andExpect(jsonPath("$.payloadSchema.exampleAnswer.candidateId").value("p1"));
+    }
 }

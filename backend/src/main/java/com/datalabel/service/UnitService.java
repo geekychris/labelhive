@@ -51,7 +51,8 @@ public class UnitService {
             String goldExplanation = item.path("goldExplanation").asText(null);
             boolean isExemplar = gold != null && item.path("exemplar").asBoolean(false);
 
-            if (gold != null) template.validateAnswer(job.getTemplateConfig(), gold);
+            template.validatePayload(job.getTemplateConfig(), payload);
+            if (gold != null) template.validateAnswerForUnit(job.getTemplateConfig(), payload, gold);
 
             Unit u = Unit.builder()
                     .jobId(jobId)
@@ -108,7 +109,8 @@ public class UnitService {
                 JsonNode payload = item.get("payload");
                 JsonNode gold = item.hasNonNull("goldAnswer") ? item.get("goldAnswer") : null;
                 String explanation = item.hasNonNull("goldExplanation") ? item.get("goldExplanation").asText() : null;
-                if (gold != null) template.validateAnswer(job.getTemplateConfig(), gold);
+                template.validatePayload(job.getTemplateConfig(), payload);
+                if (gold != null) template.validateAnswerForUnit(job.getTemplateConfig(), payload, gold);
                 boolean exemplar = gold != null && item.path("exemplar").asBoolean(false);
 
                 Unit u = existing.get(externalId);
@@ -147,6 +149,35 @@ public class UnitService {
         out.put("unchanged", unchanged);
         out.put("locked", locked);
         out.put("errors", errors);
+        return out;
+    }
+
+    /**
+     * Archives units by external id so they are no longer served to workers (existing judgments are kept).
+     * Idempotent: ids already archived count as {@code alreadyArchived}; unknown ids are listed in {@code notFound}.
+     */
+    @Transactional
+    public java.util.Map<String, Object> archiveByExternalIds(Long jobId, JsonNode body) {
+        jobs.findById(jobId).orElseThrow(() -> new java.util.NoSuchElementException("no job " + jobId));
+        JsonNode arr = body == null ? null : (body.isArray() ? body : body.path("externalIds"));
+        if (arr == null || !arr.isArray()) throw new IllegalArgumentException("expected { externalIds: [...] }");
+        if (arr.size() > BULK_LIMIT)
+            throw new IllegalArgumentException("at most " + BULK_LIMIT + " externalIds per request, got " + arr.size());
+        java.util.Set<String> ids = new java.util.LinkedHashSet<>();
+        for (JsonNode n : arr) {
+            if (!n.isTextual() || n.asText().isBlank()) throw new IllegalArgumentException("externalIds must be non-blank strings");
+            ids.add(n.asText());
+        }
+        java.util.Map<String, Unit> found = new java.util.HashMap<>();
+        if (!ids.isEmpty()) units.findByJobIdAndExternalIdIn(jobId, ids).forEach(u -> found.put(u.getExternalId(), u));
+        List<String> notFound = ids.stream().filter(i -> !found.containsKey(i)).toList();
+        List<Long> toArchive = found.values().stream().filter(u -> u.getStatus() != UnitStatus.ARCHIVED).map(Unit::getId).toList();
+        int archived = toArchive.isEmpty() ? 0 : units.archiveByIds(jobId, toArchive);
+        var out = new java.util.LinkedHashMap<String, Object>();
+        out.put("jobId", jobId);
+        out.put("archived", archived);
+        out.put("alreadyArchived", found.size() - archived);
+        out.put("notFound", notFound);
         return out;
     }
 
