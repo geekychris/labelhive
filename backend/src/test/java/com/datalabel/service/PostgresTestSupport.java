@@ -61,11 +61,6 @@ final class PostgresTestSupport {
         }
     }
 
-    /** Which source will be used, for logging. */
-    static Mode mode() {
-        return resolve(System.getenv(), PostgresTestSupport::dockerAvailable).mode();
-    }
-
     static DbHandle newSchema() {
         Target t = resolve(System.getenv(), PostgresTestSupport::dockerAvailable);
         if (t.mode() == Mode.TESTCONTAINERS) {
