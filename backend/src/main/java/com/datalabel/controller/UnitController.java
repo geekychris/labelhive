@@ -78,6 +78,15 @@ public class UnitController {
         return units.archiveByExternalIds(jobId, body);
     }
 
+    /**
+     * Reverse an archive by {@code externalId}. Body: {@code {"externalIds":[...]}}, at most {@value UnitService#BULK_LIMIT}.
+     * Idempotent: units that are not archived are counted in {@code notArchived}.
+     */
+    @PostMapping("/unarchive")
+    public Map<String, Object> unarchive(@PathVariable Long jobId, @RequestBody JsonNode body) {
+        return units.unarchiveByExternalIds(jobId, body);
+    }
+
     @GetMapping("/{unitId}")
     public AdminUnitDto get(@PathVariable Long jobId, @PathVariable Long unitId) {
         Unit u = units.get(unitId);

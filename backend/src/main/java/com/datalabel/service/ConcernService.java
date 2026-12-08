@@ -63,6 +63,7 @@ public class ConcernService {
         if (newPayload == null || newPayload.isNull()) {
             throw new IllegalArgumentException("payload is required");
         }
+        units.lockForUpdate(unitId); // before the read: a concurrent archive must not be overwritten by a stale row
         Unit u = units.findById(unitId).orElseThrow();
         List<Judgment> gone = tombstones == null ? List.of() : judgments.findByUnitId(unitId);
         long discarded = tombstones == null ? judgments.countByUnitId(unitId) : gone.size();
@@ -70,7 +71,8 @@ public class ConcernService {
 
         u.setPayload(newPayload);
         u.setJudgmentCount(0);
-        u.setStatus(UnitStatus.OPEN);
+        // An archived unit stays archived: editing its payload must not put it back in the feed.
+        if (u.getStatus() != UnitStatus.ARCHIVED) u.setStatus(UnitStatus.OPEN);
         units.save(u);
 
         List<UnitConcern> open = concerns.findByUnitIdOrderByRaisedAtDesc(unitId).stream()
@@ -92,6 +94,7 @@ public class ConcernService {
      */
     @Transactional
     public ArchiveResult archive(Long unitId, Long actingUserId, String note) {
+        units.lockForUpdate(unitId);
         Unit u = units.findById(unitId).orElseThrow();
         u.setStatus(UnitStatus.ARCHIVED);
         units.save(u);

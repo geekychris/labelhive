@@ -72,7 +72,16 @@ public class JobService {
         return jobs.save(j);
     }
 
-    public void delete(Long id) { jobs.deleteById(id); }
+    /**
+     * Lock order everywhere is unit rows (ascending id), then the job row. {@code JudgmentService.submit} takes a unit
+     * lock and then the job's seq lock; the cascade of a job delete would take the job first and then the units, so a
+     * delete during a submit could deadlock. Lock the job's units first, then delete.
+     */
+    @Transactional
+    public void delete(Long id) {
+        units.lockUnitsOfJob(id);
+        jobs.deleteById(id);
+    }
 
     @Transactional
     public Job clone(Long originalId, boolean includeUnits, boolean includeGold, Long createdBy) {
@@ -98,7 +107,11 @@ public class JobService {
         Job saved = jobs.save(copy);
 
         if (includeUnits) {
+            // Archived units are carried over as ARCHIVED (not dropped, not reopened): the clone keeps the same
+            // externalIds, and an archive decision must not be silently undone by cloning.
+            units.lockUnitsOfJob(originalId);
             for (Unit u : units.findByJobId(originalId)) {
+                boolean archived = u.getStatus() == UnitStatus.ARCHIVED;
                 Unit cu = Unit.builder()
                         .jobId(saved.getId())
                         .externalId(u.getExternalId())
@@ -106,7 +119,7 @@ public class JobService {
                         .goldAnswer(includeGold ? u.getGoldAnswer() : null)
                         .goldExplanation(includeGold ? u.getGoldExplanation() : null)
                         .source(includeGold ? u.getSource() : UnitSource.UPLOADED)
-                        .status(UnitStatus.OPEN)
+                        .status(archived ? UnitStatus.ARCHIVED : UnitStatus.OPEN)
                         .judgmentCount(0)
                         .judgmentsNeeded(orig.getMinJudgments())
                         .build();

@@ -27,6 +27,8 @@ public class WorkerPseudonyms {
     static final String SECRET_NAME = "feed_pseudonym";
     static final int LENGTH = 16;
 
+    private static final org.slf4j.Logger log = org.slf4j.LoggerFactory.getLogger(WorkerPseudonyms.class);
+
     private final String configured;
     private final JdbcTemplate jdbc;
     private volatile byte[] key;
@@ -45,6 +47,39 @@ public class WorkerPseudonyms {
             return HexFormat.of().formatHex(out).substring(0, LENGTH);
         } catch (java.security.GeneralSecurityException e) {
             throw new IllegalStateException(e);
+        }
+    }
+
+    /**
+     * Called once at startup (see {@link WorkerPseudonymsInitializer}). With no configured secret, creates and stores the
+     * generated one now, so the first feed request never has to write (it can run in a read-only transaction, or find
+     * the pool exhausted). With a configured secret that differs from a stored generated one, logs a WARN: pseudonyms
+     * are derived from the configured secret now and change from what callers saw before. Neither secret is logged.
+     */
+    public void initialize() {
+        if (configured.isEmpty()) {
+            key();
+            return;
+        }
+        String stored = stored();
+        if (stored != null && !stored.equals(configured)) {
+            log.warn("LABELHIVE_FEED_SECRET is set and differs from the generated feed pseudonym secret stored in "
+                    + "server_secret ('{}'): worker pseudonyms in the results feed now differ from those issued earlier. "
+                    + "Unset LABELHIVE_FEED_SECRET to keep using the stored secret.", SECRET_NAME);
+        }
+    }
+
+    private String stored() {
+        DataSource ds = jdbc.getDataSource();
+        if (ds == null) throw new IllegalStateException("no DataSource for the feed pseudonym secret");
+        try (Connection c = ds.getConnection();
+             PreparedStatement sel = c.prepareStatement("select value from server_secret where name = ?")) {
+            sel.setString(1, SECRET_NAME);
+            try (ResultSet rs = sel.executeQuery()) {
+                return rs.next() ? rs.getString(1) : null;
+            }
+        } catch (SQLException e) {
+            throw new IllegalStateException("cannot read the feed pseudonym secret", e);
         }
     }
 

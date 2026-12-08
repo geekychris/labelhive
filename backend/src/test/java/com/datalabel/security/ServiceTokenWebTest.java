@@ -118,6 +118,19 @@ class ServiceTokenWebTest {
         verify(jobs, never()).clone(any(), anyBoolean(), anyBoolean(), any());
     }
 
+    @Test void serviceTokenCanUnarchiveOnlyItsOwnJob() throws Exception {
+        when(units.unarchiveByExternalIds(any(), any())).thenReturn(Map.of("unarchived", 1));
+        mvc.perform(post("/api/jobs/7/units/unarchive").header("Authorization", bearer(SVC))
+                .contentType(MediaType.APPLICATION_JSON).content("{\"externalIds\":[\"a\"]}"))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.unarchived").value(1));
+        for (String id : new String[]{"8", "9", "404"})
+            mvc.perform(post("/api/jobs/" + id + "/units/unarchive").header("Authorization", bearer(SVC))
+                    .contentType(MediaType.APPLICATION_JSON).content("{\"externalIds\":[\"a\"]}")).andExpect(status().isForbidden());
+        mvc.perform(post("/api/jobs/7/units/unarchive").header("Authorization", bearer(READ))
+                .contentType(MediaType.APPLICATION_JSON).content("{\"externalIds\":[\"a\"]}")).andExpect(status().isForbidden());
+        verify(units, times(1)).unarchiveByExternalIds(any(), any());
+    }
+
     @Test void jobReadTokenStillCannotPost() throws Exception {
         mvc.perform(post("/api/jobs").header("Authorization", bearer(READ)).contentType(MediaType.APPLICATION_JSON).content(JSON))
                 .andExpect(status().isForbidden());

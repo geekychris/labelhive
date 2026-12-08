@@ -75,7 +75,8 @@ public class UnitService {
 
     /**
      * Idempotent upsert by {@code externalId}: new → created; same content → unchanged; changed content on a unit
-     * with no judgments → updated; changed content on a judged unit → locked (left as it was). A bad row goes to
+     * with no judgments → updated; changed content on a judged unit → locked (left as it was); an archived unit is
+     * left untouched and counted in {@code archived} (only present when &gt; 0). A bad row goes to
      * {@code errors} (by index) and does not stop the others.
      */
     @Transactional
@@ -93,9 +94,12 @@ public class UnitService {
             if (id != null && !id.isBlank()) ids.add(id);
         }
         java.util.Map<String, Unit> existing = new java.util.HashMap<>();
+        // Row-lock the existing units (ascending id) before reading them, so an archive or answer racing this import
+        // is either fully before it (we see ARCHIVED) or after it; we never write a stale status over it.
+        if (!ids.isEmpty()) units.lockByExternalIds(jobId, ids);
         if (!ids.isEmpty()) units.findByJobIdAndExternalIdIn(jobId, ids).forEach(u -> existing.put(u.getExternalId(), u));
 
-        int created = 0, updated = 0, unchanged = 0, locked = 0;
+        int created = 0, updated = 0, unchanged = 0, locked = 0, archived = 0;
         List<java.util.Map<String, Object>> errors = new ArrayList<>();
         int index = -1;
         for (JsonNode item : arr) {
@@ -121,6 +125,8 @@ public class UnitService {
                             .judgmentsNeeded(Math.max(1, job.getMinJudgments())).build());
                     existing.put(externalId, u);
                     created++;
+                } else if (u.getStatus() == UnitStatus.ARCHIVED) {
+                    archived++; // never rewritten or reopened here; use POST /units/unarchive
                 } else if (payload.equals(u.getPayload()) && java.util.Objects.equals(gold, u.getGoldAnswer())
                         && java.util.Objects.equals(explanation, u.getGoldExplanation())) {
                     unchanged++;
@@ -148,6 +154,7 @@ public class UnitService {
         out.put("updated", updated);
         out.put("unchanged", unchanged);
         out.put("locked", locked);
+        if (archived > 0) out.put("archived", archived);
         out.put("errors", errors);
         return out;
     }
@@ -177,6 +184,44 @@ public class UnitService {
         out.put("jobId", jobId);
         out.put("archived", archived);
         out.put("alreadyArchived", found.size() - archived);
+        out.put("notFound", notFound);
+        return out;
+    }
+
+    /**
+     * Reverses {@link #archiveByExternalIds}: ARCHIVED units become COMPLETED (non-gold with judgments at or above
+     * their target) or OPEN. Idempotent: units that are not archived count as {@code notArchived}; unknown ids are
+     * listed in {@code notFound}. The original status is not stored, so it is derived from the judgment count.
+     */
+    @Transactional
+    public java.util.Map<String, Object> unarchiveByExternalIds(Long jobId, JsonNode body) {
+        jobs.findById(jobId).orElseThrow(() -> new java.util.NoSuchElementException("no job " + jobId));
+        JsonNode arr = body == null ? null : (body.isArray() ? body : body.path("externalIds"));
+        if (arr == null || !arr.isArray()) throw new IllegalArgumentException("expected { externalIds: [...] }");
+        if (arr.size() > BULK_LIMIT)
+            throw new IllegalArgumentException("at most " + BULK_LIMIT + " externalIds per request, got " + arr.size());
+        java.util.Set<String> ids = new java.util.LinkedHashSet<>();
+        for (JsonNode n : arr) {
+            if (!n.isTextual() || n.asText().isBlank()) throw new IllegalArgumentException("externalIds must be non-blank strings");
+            ids.add(n.asText());
+        }
+        java.util.Map<String, Unit> found = new java.util.HashMap<>();
+        if (!ids.isEmpty()) {
+            units.lockByExternalIds(jobId, ids); // before the read, so the status we see is the committed one
+            units.findByJobIdAndExternalIdIn(jobId, ids).forEach(u -> found.put(u.getExternalId(), u));
+        }
+        List<String> notFound = ids.stream().filter(i -> !found.containsKey(i)).toList();
+        int unarchived = 0;
+        for (Unit u : found.values()) {
+            if (u.getStatus() != UnitStatus.ARCHIVED) continue;
+            u.setStatus(!u.isGold() && u.getJudgmentCount() >= u.getJudgmentsNeeded() ? UnitStatus.COMPLETED : UnitStatus.OPEN);
+            units.save(u);
+            unarchived++;
+        }
+        var out = new java.util.LinkedHashMap<String, Object>();
+        out.put("jobId", jobId);
+        out.put("unarchived", unarchived);
+        out.put("notArchived", found.size() - unarchived);
         out.put("notFound", notFound);
         return out;
     }

@@ -14,6 +14,25 @@ public interface UnitRepository extends JpaRepository<Unit, Long> {
     @Query(value = "select id from unit where id = :id for update", nativeQuery = true)
     List<Long> lockForUpdate(@Param("id") Long id);
 
+    /** Row locks on all of a job's units, ascending id (the lock order every multi-unit writer uses). Result ignored. */
+    @Query(value = "select id from unit where job_id = :jobId order by id for update", nativeQuery = true)
+    List<Long> lockUnitsOfJob(@Param("jobId") Long jobId);
+
+    /** Row locks on these units, ascending id. Take before loading them, so the load sees the committed state. */
+    @Query(value = "select id from unit where id in (:ids) order by id for update", nativeQuery = true)
+    List<Long> lockByIds(@Param("ids") java.util.Collection<Long> ids);
+
+    /** Row locks on the units of a job with these external ids, ascending id. Take before loading them. Result ignored. */
+    @Query(value = "select id from unit where job_id = :jobId and external_id in (:externalIds) order by id for update",
+            nativeQuery = true)
+    List<Long> lockByExternalIds(@Param("jobId") Long jobId, @Param("externalIds") java.util.Collection<String> externalIds);
+
+    /** Units with at least one skip and no judgment that are not archived (every eligible worker may have skipped them). */
+    @Query(value = "select count(*) from unit u where u.job_id = :jobId and u.status <> 'ARCHIVED' "
+            + "and exists (select 1 from unit_skip s where s.unit_id = u.id) "
+            + "and not exists (select 1 from judgment j where j.unit_id = u.id)", nativeQuery = true)
+    long countSkippedWithoutJudgment(@Param("jobId") Long jobId);
+
     /** Bulk status flip that never rewrites other columns (safe next to concurrent answers). Returns rows changed. */
     @org.springframework.data.jpa.repository.Modifying(clearAutomatically = true)
     @Query("update Unit u set u.status = com.datalabel.domain.UnitStatus.ARCHIVED "

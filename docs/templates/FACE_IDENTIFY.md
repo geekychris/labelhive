@@ -77,3 +77,16 @@ one answer. See `sdk/python/examples/09_face_identify_light_job.py`.
 * `POST /api/jobs/{id}/units/archive` `{"externalIds": [...]}` (max 5000) — the items are no longer served and
   further answers are rejected; their existing judgments stay in the feed. Idempotent. Returns `{archived,
   alreadyArchived, notFound}`. Service token (own job) or an admin session; a read-only token gets 403.
+* `POST /api/jobs/{id}/units/unarchive` `{"externalIds": [...]}` (max 5000) — reverses an archive: the item is served
+  again. Its status is derived from its judgments (`COMPLETED` when a non-gold item already has its target number,
+  else `OPEN`). Idempotent: items that are not archived are counted in `notArchived`. Returns `{unarchived, notArchived,
+  notFound}`. Same access as archive. An archived item is never reopened by anything else: `POST /units/bulk` leaves it
+  untouched and reports it in `archived` (only present when > 0), a worker or judgment revert and a concern edit keep it
+  archived, and **cloning a job carries archived items over as archived** (so externalIds stay unique; un-archive them in
+  the clone if you want them).
+* **Items every worker skipped.** On a light job a skip is not a judgment, so an item that every eligible worker skipped
+  stays open and is never completed. `GET /api/jobs/{id}/results` reports it as `progress.skippedNoJudgment`: the
+  number of non-archived items with at least one skip and no judgment. It is a count only (no per-item list). Poll it; when
+  the job has run dry and it is above 0, re-queue those items (for example archive and re-import them under new ids in
+  a fresh job) or resolve them elsewhere. It drops when an item gets a judgment, is archived, or the skipper's work is
+  reverted (reverting a worker also clears that worker's skips, so they are served those items again).
