@@ -48,4 +48,44 @@ class ExportServiceTest {
         assertThat(((List<?>) rows.get(0).get("judgments"))).hasSize(1);
         assertThat(((List<?>) rows.get(1).get("judgments"))).hasSize(1);
     }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void exportWithoutIdentityCarriesPseudonymsThatMatchTheFeed() throws Exception {
+        UnitRepository units = mock(UnitRepository.class);
+        JudgmentRepository judgments = mock(JudgmentRepository.class);
+        AppUserRepository users = mock(AppUserRepository.class);
+        JobService jobs = mock(JobService.class);
+        for (long id : new long[]{1L, 2L}) { Job job = new Job(); job.setId(id); job.setName("j" + id); when(jobs.get(id)).thenReturn(job); }
+        Unit u1 = new Unit(); u1.setId(10L); u1.setJobId(1L); u1.setPromotedByUserId(5L);
+        Unit u2 = new Unit(); u2.setId(20L); u2.setJobId(2L);
+        when(units.findByJobId(1L)).thenReturn(List.of(u1));
+        when(units.findByJobId(2L)).thenReturn(List.of(u2));
+        ObjectMapper m = new ObjectMapper();
+        Judgment a = new Judgment(); a.setId(1L); a.setUnitId(10L); a.setUserId(5L); a.setAnswer(m.readTree("{}"));
+        Judgment b = new Judgment(); b.setId(2L); b.setUnitId(20L); b.setUserId(5L); b.setAnswer(m.readTree("{}"));
+        when(judgments.findByJobId(1L)).thenReturn(List.of(a));
+        when(judgments.findByJobId(2L)).thenReturn(List.of(b));
+        AppUser ann = new AppUser(); ann.setId(5L); ann.setUsername("ann");
+        when(users.findAll()).thenReturn(List.of(ann));
+        WorkerPseudonyms pseudo = new WorkerPseudonyms("test-secret", null);
+        ExportService svc = new ExportService(units, judgments, users, jobs);
+        svc.setPseudonyms(pseudo);
+
+        Map<String, Object> out1 = svc.exportJob(1L, false);
+        Map<String, Object> out2 = svc.exportJob(2L, false);
+
+        Map<String, Object> row1 = (Map<String, Object>) ((List<?>) out1.get("units")).get(0);
+        Map<String, Object> j1 = (Map<String, Object>) ((List<?>) row1.get("judgments")).get(0);
+        Map<String, Object> j2 = (Map<String, Object>) ((List<?>) ((Map<String, Object>) ((List<?>) out2.get("units")).get(0)).get("judgments")).get(0);
+        assertThat(j1).doesNotContainKeys("userId", "username");
+        assertThat(row1).doesNotContainKey("promotedByUserId");
+        assertThat(j1.get("worker")).isEqualTo(WorkerPseudonyms.pseudonym("test-secret".getBytes(), 1L, 5L)).isEqualTo(row1.get("promotedBy"));
+        assertThat(j2.get("worker")).isNotEqualTo(j1.get("worker"));   // same worker, other job
+        verifyNoInteractions(users);                                    // no identity lookup at all
+
+        Map<String, Object> full = svc.exportJob(1L);
+        Map<String, Object> fj = (Map<String, Object>) ((List<?>) ((Map<String, Object>) ((List<?>) full.get("units")).get(0)).get("judgments")).get(0);
+        assertThat(fj).containsEntry("userId", 5L).containsEntry("username", "ann").doesNotContainKey("worker");
+    }
 }

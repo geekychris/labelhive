@@ -150,4 +150,24 @@ class AgreementServiceTest {
         assertThat(ndcg.get("queries")).isEqualTo(1);
         assertThat((double) ndcg.get("meanNdcg")).isEqualTo(1.0);
     }
+
+    @Test @SuppressWarnings("unchecked") void reportsShowOnlyThePerJobPseudonymWithoutIdentity() {
+        when(jobs.findById(1L)).thenReturn(Optional.of(mcJob()));
+        when(units.findByJobId(1L)).thenReturn(List.of(u(10L, j("{}"), null)));
+        when(trusts.findByJobId(anyLong())).thenReturn(List.of(WorkerTrust.builder().userId(5L).jobId(1L).goldAttempts(1).goldCorrect(1)
+                .accuracy(java.math.BigDecimal.ONE).status(TrustStatus.OK).build()));
+        when(judgments.findByJobId(1L)).thenReturn(List.of(jd(10L, 5L, j("{\"choice\":\"yes\"}"), false)));
+        svc.setPseudonyms(new WorkerPseudonyms("test-secret", null));
+        String expected = WorkerPseudonyms.pseudonym("test-secret".getBytes(), 1L, 5L);
+
+        var trustRow = ((List<Map<String, Object>>) svc.jobReport(1L, false).get("workerTrust")).get(0);
+        var monitorRow = ((List<Map<String, Object>>) svc.monitor(1L, false).get("workers")).get(0);
+        assertThat(trustRow).doesNotContainKey("userId").containsEntry("worker", expected);
+        assertThat(monitorRow).doesNotContainKey("userId").containsEntry("worker", expected);
+
+        var adminTrust = ((List<Map<String, Object>>) svc.jobReport(1L).get("workerTrust")).get(0);
+        var adminMonitor = ((List<Map<String, Object>>) svc.monitor(1L).get("workers")).get(0);
+        assertThat(adminTrust).containsEntry("userId", 5L).doesNotContainKey("worker");
+        assertThat(adminMonitor).containsEntry("userId", 5L).doesNotContainKey("worker");
+    }
 }

@@ -196,6 +196,7 @@ public class DataLabelTools {
             @ToolParam(description = "Optional time taken in ms") Integer timeMs) {
         AppUser u = resolveUser(username);
         var j = judgments.submit(unitId, u.getId(), answer, timeMs);
+        if (j.getId() == null) return Map.of("ok", true, "skipped", true); // light-job skip: not a judgment
         return Map.of("ok", true, "judgmentId", j.getId());
     }
 

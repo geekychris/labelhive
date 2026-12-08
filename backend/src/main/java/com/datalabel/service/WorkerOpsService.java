@@ -67,6 +67,9 @@ public class WorkerOpsService {
 
         judgments.deleteAll(theirs);
         trusts.findByUserIdAndJobId(userId, jobId).ifPresent(trusts::delete);
+        // Lock order is unit row, then job row: flush unit/judgment writes before the tombstone bump locks the job.
+        units.flush();
+        judgments.flush();
         if (tombstones != null) tombstones.record(jobId, theirs); // last: takes the job's seq lock
 
         return Map.of(
@@ -116,6 +119,9 @@ public class WorkerOpsService {
         }
 
         judgments.delete(j);
+        // Lock order is unit row, then job row: flush unit/judgment writes before the tombstone bump locks the job.
+        units.flush();
+        judgments.flush();
         if (tombstones != null) tombstones.record(job.getId(), List.of(j)); // last: takes the job's seq lock
 
         return Map.of(

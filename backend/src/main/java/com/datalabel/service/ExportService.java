@@ -26,17 +26,26 @@ public class ExportService {
     private final AppUserRepository users;
     private final JobService jobs;
 
+    private WorkerPseudonyms pseudonyms;
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    public void setPseudonyms(WorkerPseudonyms pseudonyms) { this.pseudonyms = pseudonyms; }
+
     public ExportService(UnitRepository units, JudgmentRepository judgments,
                          AppUserRepository users, JobService jobs) {
         this.units = units; this.judgments = judgments; this.users = users; this.jobs = jobs;
     }
 
-    private static Map<String, Object> judgmentRow(Judgment j, Map<Long, String> usernames) {
+    private Map<String, Object> judgmentRow(Long jobId, Judgment j, Map<Long, String> usernames, boolean identity) {
         // LinkedHashMap, not Map.of: goldCorrect/createdAt are null for non-gold judgments.
         Map<String, Object> m = new LinkedHashMap<>();
         m.put("id", j.getId());
-        m.put("userId", j.getUserId());
-        m.put("username", usernames.getOrDefault(j.getUserId(), "user-" + j.getUserId()));
+        if (identity) {
+            m.put("userId", j.getUserId());
+            m.put("username", usernames.getOrDefault(j.getUserId(), "user-" + j.getUserId()));
+        } else {
+            m.put("worker", pseudonyms.of(jobId, j.getUserId())); // same value as the results feed's "worker"
+        }
         m.put("answer", j.getAnswer());
         m.put("wasGold", j.isWasGold());
         m.put("goldCorrect", j.getGoldCorrect());
@@ -45,17 +54,24 @@ public class ExportService {
         return m;
     }
 
-    public Map<String, Object> exportJob(Long jobId) {
+    /** Full export including worker identities (admin sessions, tokens with includeWorkerIdentity). */
+    public Map<String, Object> exportJob(Long jobId) { return exportJob(jobId, true); }
+
+    /**
+     * @param includeIdentity false: no userId/username/promotedByUserId; each judgment carries the per-job
+     *                        {@code worker} pseudonym instead, and units a {@code promotedBy} pseudonym.
+     */
+    public Map<String, Object> exportJob(Long jobId, boolean includeIdentity) {
         Job job = jobs.get(jobId);
         List<Unit> jobUnits = units.findByJobId(jobId);
         List<Judgment> all = judgments.findByJobId(jobId);
 
         Map<Long, String> usernames = new HashMap<>();
-        for (AppUser u : users.findAll()) usernames.put(u.getId(), u.getUsername());
+        if (includeIdentity) for (AppUser u : users.findAll()) usernames.put(u.getId(), u.getUsername());
 
         Map<Long, List<Map<String, Object>>> byUnit = new HashMap<>();
         for (Judgment j : all) {
-            byUnit.computeIfAbsent(j.getUnitId(), k -> new java.util.ArrayList<>()).add(judgmentRow(j, usernames));
+            byUnit.computeIfAbsent(j.getUnitId(), k -> new java.util.ArrayList<>()).add(judgmentRow(jobId, j, usernames, includeIdentity));
         }
 
         List<Map<String, Object>> rows = new java.util.ArrayList<>();
@@ -68,7 +84,8 @@ public class ExportService {
             row.put("goldExplanation", u.getGoldExplanation());
             row.put("source", u.getSource());
             row.put("status", u.getStatus());
-            row.put("promotedByUserId", u.getPromotedByUserId());
+            if (includeIdentity) row.put("promotedByUserId", u.getPromotedByUserId());
+            else row.put("promotedBy", u.getPromotedByUserId() == null ? null : pseudonyms.of(jobId, u.getPromotedByUserId()));
             row.put("judgments", byUnit.getOrDefault(u.getId(), List.of()));
             rows.add(row);
         }

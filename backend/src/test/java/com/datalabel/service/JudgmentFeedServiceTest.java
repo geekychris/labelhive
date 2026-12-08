@@ -31,9 +31,9 @@ class JudgmentFeedServiceTest {
     @BeforeEach void setup() throws Exception {
         when(jobs.findById(5L)).thenReturn(Optional.of(new Job()));
         when(jobs.currentJudgmentSeq(5L)).thenReturn(5L);
-        when(judgments.findByJobIdAndSeqGreaterThanOrderBySeqAsc(anyLong(), anyLong(), any(Pageable.class))).thenAnswer(i -> {
-            long since = i.getArgument(1); Pageable p = i.getArgument(2);
-            return all.stream().filter(j -> j.getSeq() > since).sorted(Comparator.comparing(Judgment::getSeq)).limit(p.getPageSize()).toList();
+        when(judgments.findByJobIdAndSeqGreaterThanAndSeqLessThanEqualOrderBySeqAsc(anyLong(), anyLong(), anyLong(), any(Pageable.class))).thenAnswer(i -> {
+            long since = i.getArgument(1); long max = i.getArgument(2); Pageable p = i.getArgument(3);
+            return all.stream().filter(j -> j.getSeq() > since && j.getSeq() <= max).sorted(Comparator.comparing(Judgment::getSeq)).limit(p.getPageSize()).toList();
         });
         Unit u = new Unit(); u.setId(10L); u.setExternalId("photo-1");
         when(units.findAllById(any())).thenReturn(List.of(u));
@@ -110,7 +110,7 @@ class JudgmentFeedServiceTest {
     @Test void tombstonesMergeInSeqOrderWithoutAnswerOrWorker() {
         JudgmentTombstone t = JudgmentTombstone.builder().jobId(5L).seq(3L).judgmentId(55L).unitId(10L).externalId("photo-1").build();
         all.removeIf(j -> j.getSeq() == 3L);   // judgment 3 was deleted
-        when(tombs.findByJobIdAndSeqGreaterThanOrderBySeqAsc(anyLong(), anyLong(), any(Pageable.class))).thenAnswer(i ->
+        when(tombs.findByJobIdAndSeqGreaterThanAndSeqLessThanEqualOrderBySeqAsc(anyLong(), anyLong(), anyLong(), any(Pageable.class))).thenAnswer(i ->
                 (long) i.getArgument(1) < 3L ? List.of(t) : List.of());
         var r = rows(svc.feed(5L, "", 10));
         assertThat(r.stream().map(x -> x.get("cursor"))).containsExactly("1", "2", "3", "4", "5");
@@ -120,5 +120,20 @@ class JudgmentFeedServiceTest {
         var page = svc.feed(5L, "2", 1);   // the limit applies to the merged list
         assertThat(rows(page)).hasSize(1);
         assertThat(page.get("next_cursor")).isEqualTo("3");
+    }
+    @Test void bothQueriesAreBoundedByTheCommittedCounter() {
+        // seq 6 is visible to the judgment query but the counter read first said 5: it must not be delivered yet.
+        Judgment late = new Judgment(); late.setId(1L); late.setSeq(6L); late.setJobId(5L); late.setUnitId(10L); late.setUserId(1L);
+        late.setAnswer(m.createObjectNode()); all.add(late);
+        var page = svc.feed(5L, "", 100);
+        assertThat(rows(page)).hasSize(5);
+        assertThat(page.get("next_cursor")).isEqualTo("5");
+        verify(judgments).findByJobIdAndSeqGreaterThanAndSeqLessThanEqualOrderBySeqAsc(eq(5L), eq(0L), eq(5L), any(Pageable.class));
+        verify(tombs).findByJobIdAndSeqGreaterThanAndSeqLessThanEqualOrderBySeqAsc(eq(5L), eq(0L), eq(5L), any(Pageable.class));
+    }
+    @Test void aNullCounterGivesAnEmptyPageBoundedAtZero() {
+        when(jobs.currentJudgmentSeq(5L)).thenReturn(null);
+        assertThat(rows(svc.feed(5L, "", 10))).isEmpty();
+        verify(judgments).findByJobIdAndSeqGreaterThanAndSeqLessThanEqualOrderBySeqAsc(eq(5L), eq(0L), eq(0L), any(Pageable.class));
     }
 }

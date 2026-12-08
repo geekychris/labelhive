@@ -20,6 +20,7 @@ import java.util.Optional;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyList;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.Mockito.*;
 
@@ -302,5 +303,38 @@ class JudgmentServiceTest {
         when(judgments.findByUnitIdAndUserId(100L, 10L)).thenReturn(Optional.empty());
         svc.submit(100L, 10L, j("{\"choice\":\"yes\"}"), 1);
         verify(judgments).save(any(Judgment.class));
+    }
+
+    private Job autoPromoteJob() {
+        Job job = job();
+        job.setMinJudgments(1); job.setMaxJudgments(1);
+        job.setAutoPromoteToGold(true);
+        return job;
+    }
+
+    @Test void promotedFromJudgmentIdIsSetOnlyWhenPromotionCreditedThisJudgment() {
+        when(jobs.findById(1L)).thenReturn(Optional.of(autoPromoteJob()));
+        Unit u = unit(null); u.setJudgmentsNeeded(1);
+        u.setSource(UnitSource.PROMOTED); u.setPromotedByUserId(10L);
+        when(units.findById(100L)).thenReturn(Optional.of(u));
+        when(judgments.findByUnitIdAndUserId(100L, 10L)).thenReturn(Optional.empty());
+        when(promotion.maybePromote(any(Unit.class), any(Job.class), anyList())).thenReturn(true);
+
+        svc.submit(100L, 10L, j("{\"choice\":\"yes\"}"), 1);
+
+        assertThat(u.getPromotedFromJudgmentId()).isEqualTo(999L);
+    }
+
+    @Test void aUnitAnAdminPromotedByHandKeepsItsAttributionWhenThatAdminLaterAnswers() {
+        when(jobs.findById(1L)).thenReturn(Optional.of(autoPromoteJob()));
+        Unit u = unit(null); u.setJudgmentsNeeded(1);
+        u.setSource(UnitSource.PROMOTED); u.setPromotedByUserId(10L); u.setPromotedFromJudgmentId(null);
+        when(units.findById(100L)).thenReturn(Optional.of(u));
+        when(judgments.findByUnitIdAndUserId(100L, 10L)).thenReturn(Optional.empty());
+        when(promotion.maybePromote(any(Unit.class), any(Job.class), anyList())).thenReturn(false);
+
+        svc.submit(100L, 10L, j("{\"choice\":\"yes\"}"), 1);
+
+        assertThat(u.getPromotedFromJudgmentId()).isNull();
     }
 }

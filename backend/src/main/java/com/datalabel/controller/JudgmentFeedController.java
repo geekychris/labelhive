@@ -17,21 +17,10 @@ public class JudgmentFeedController {
 
     public JudgmentFeedController(JudgmentFeedService feed) { this.feed = feed; }
 
-    /**
-     * Real worker identity only for a signed-in admin session or a token created with includeWorkerIdentity=true.
-     * Tokens carry ROLE_ADMIN for routing, so the role alone proves nothing: the authentication type decides.
-     */
-    static boolean mayReadWorkerIdentity() {
-        var auth = org.springframework.security.core.context.SecurityContextHolder.getContext().getAuthentication();
-        if (auth instanceof com.datalabel.security.ApiTokenAuthentication t) return t.includeWorkerIdentity();
-        return auth != null && auth.isAuthenticated()
-                && auth.getAuthorities().stream().anyMatch(a -> "ROLE_ADMIN".equals(a.getAuthority()));
-    }
-
     @GetMapping(value = "/{id}/results", params = "since")
     public Map<String, Object> results(@PathVariable Long id,
                                        @RequestParam String since,
                                        @RequestParam(required = false) Integer limit) {
-        return feed.feed(id, since, limit, mayReadWorkerIdentity());
+        return feed.feed(id, since, limit, com.datalabel.security.WorkerIdentityAccess.mayReadWorkerIdentity());
     }
 }

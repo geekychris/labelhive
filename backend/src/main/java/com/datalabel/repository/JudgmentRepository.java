@@ -10,6 +10,9 @@ import java.util.Optional;
 
 public interface JudgmentRepository extends JpaRepository<Judgment, Long> {
 
+    /** As below, bounded above by {@code maxSeq}: the feed must never read past the job's committed counter. */
+    List<Judgment> findByJobIdAndSeqGreaterThanAndSeqLessThanEqualOrderBySeqAsc(Long jobId, Long seq, Long maxSeq, org.springframework.data.domain.Pageable page);
+
     /** The incremental-results feed: judgments of a job after cursor {@code seq}, in commit order. */
     List<Judgment> findByJobIdAndSeqGreaterThanOrderBySeqAsc(Long jobId, Long seq, org.springframework.data.domain.Pageable page);
 

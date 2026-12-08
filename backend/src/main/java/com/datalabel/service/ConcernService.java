@@ -76,6 +76,10 @@ public class ConcernService {
         List<UnitConcern> open = concerns.findByUnitIdOrderByRaisedAtDesc(unitId).stream()
                 .filter(c -> c.getStatus() == ConcernStatus.OPEN).toList();
         for (UnitConcern c : open) resolve(c, ConcernResolution.EDIT, actingUserId, note);
+        // Lock order is unit row, then job row. Flush the unit and judgment writes now so they take their row locks
+        // before tombstones.record() bumps the job's seq (which locks the job row until commit).
+        units.flush();
+        judgments.flush();
         if (tombstones != null) tombstones.record(u.getJobId(), gone); // last: takes the job's seq lock
 
         return new EditResult(unitId, discarded, open.size());

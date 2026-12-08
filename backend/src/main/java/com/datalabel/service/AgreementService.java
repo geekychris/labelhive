@@ -22,13 +22,26 @@ public class AgreementService {
     private final WorkerTrustRepository trusts;
     private final TemplateRegistry templates;
 
+    private WorkerPseudonyms pseudonyms;
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    public void setPseudonyms(WorkerPseudonyms pseudonyms) { this.pseudonyms = pseudonyms; }
+
+    /** Worker key for report rows: real user id, or the per-job pseudonym when identity is not allowed. */
+    private void putWorker(Map<String, Object> m, Long jobId, Long userId, boolean identity) {
+        if (identity) m.put("userId", userId);
+        else m.put("worker", pseudonyms.of(jobId, userId));
+    }
+
     public AgreementService(JobRepository jobs, UnitRepository units, JudgmentRepository judgments,
                             WorkerTrustRepository trusts, TemplateRegistry templates) {
         this.jobs = jobs; this.units = units; this.judgments = judgments;
         this.trusts = trusts; this.templates = templates;
     }
 
-    public Map<String, Object> jobReport(Long jobId) {
+    public Map<String, Object> jobReport(Long jobId) { return jobReport(jobId, true); }
+
+    public Map<String, Object> jobReport(Long jobId, boolean includeIdentity) {
         Job job = jobs.findById(jobId).orElseThrow();
         LabelingTemplate template = templates.get(job.getTemplateType());
 
@@ -64,7 +77,7 @@ public class AgreementService {
         out.put("agreementMethod", "pairwise (template-defined: %s)".formatted(job.getTemplateType()));
         out.put("workerTrust", trusts.findByJobId(jobId).stream().map(t -> {
             Map<String, Object> m = new LinkedHashMap<>();
-            m.put("userId", t.getUserId());
+            putWorker(m, jobId, t.getUserId(), includeIdentity);
             m.put("goldAttempts", t.getGoldAttempts());
             m.put("goldCorrect", t.getGoldCorrect());
             m.put("accuracy", t.getAccuracy());
@@ -83,7 +96,9 @@ public class AgreementService {
      * Distinct from {@link #jobReport} in that it focuses on operational metrics
      * (how fast / how much) rather than agreement statistics.
      */
-    public Map<String, Object> monitor(Long jobId) {
+    public Map<String, Object> monitor(Long jobId) { return monitor(jobId, true); }
+
+    public Map<String, Object> monitor(Long jobId, boolean includeIdentity) {
         Job job = jobs.findById(jobId).orElseThrow();
         List<Unit> all = units.findByJobId(jobId);
 
@@ -115,7 +130,7 @@ public class AgreementService {
             WorkerTrust t = trustByUser.get(e.getKey());
 
             Map<String, Object> row = new LinkedHashMap<>();
-            row.put("userId", e.getKey());
+            putWorker(row, jobId, e.getKey(), includeIdentity);
             row.put("judgmentsTotal", n);
             row.put("goldAttempts", t == null ? 0 : t.getGoldAttempts());
             row.put("goldCorrect",  t == null ? 0 : t.getGoldCorrect());

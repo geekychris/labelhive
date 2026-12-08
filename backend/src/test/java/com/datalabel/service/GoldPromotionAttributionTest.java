@@ -62,4 +62,40 @@ class GoldPromotionAttributionTest {
         assertThat(cap.getValue().getPromotedFromJudgmentId()).isEqualTo(1L);
         assertThat(cap.getValue().getSource()).isEqualTo(UnitSource.PROMOTED);
     }
+
+    private Job autoJob() {
+        Job job = new Job();
+        job.setId(1L);
+        job.setTemplateType(TemplateType.MULTIPLE_CHOICE);
+        job.setTemplateConfig(j("{\"choices\":[\"a\",\"b\"]}"));
+        job.setMinJudgments(1);
+        job.setAutoPromoteToGold(true);
+        job.setPromoteAgreementMin(new BigDecimal("0.9"));
+        return job;
+    }
+    private Judgment ans(Long id, Long user) {
+        Judgment x = new Judgment(); x.setId(id); x.setUserId(user); x.setAnswer(j("{\"choice\":\"a\"}")); return x;
+    }
+    private Unit open() {
+        Unit u = new Unit(); u.setId(100L); u.setJobId(1L); u.setStatus(UnitStatus.OPEN); u.setSource(UnitSource.UPLOADED); return u;
+    }
+
+    @Test void reportsTrueWhenItCreditedTheNewUnsavedJudgment() {
+        Unit u = open();
+        assertThat(svc.maybePromote(u, autoJob(), List.of(ans(null, 11L), ans(5L, 22L)))).isTrue();
+        assertThat(u.getPromotedByUserId()).isEqualTo(11L);
+        assertThat(u.getPromotedFromJudgmentId()).isNull();   // the caller fills it in once it has the id
+    }
+    @Test void reportsFalseWhenItCreditedAnEarlierSavedJudgment() {
+        Unit u = open();
+        assertThat(svc.maybePromote(u, autoJob(), List.of(ans(5L, 22L), ans(null, 11L)))).isFalse();
+        assertThat(u.getPromotedFromJudgmentId()).isEqualTo(5L);
+    }
+    @Test void reportsFalseForAUnitThatIsAlreadyGoldOrNotPromoted() {
+        Unit gold = open(); gold.setGoldAnswer(j("{\"choice\":\"a\"}")); gold.setSource(UnitSource.PROMOTED); gold.setPromotedByUserId(11L);
+        assertThat(svc.maybePromote(gold, autoJob(), List.of(ans(null, 11L), ans(5L, 22L)))).isFalse();
+        assertThat(gold.getPromotedFromJudgmentId()).isNull();
+        Job off = autoJob(); off.setAutoPromoteToGold(false);
+        assertThat(svc.maybePromote(open(), off, List.of(ans(null, 11L), ans(5L, 22L)))).isFalse();
+    }
 }

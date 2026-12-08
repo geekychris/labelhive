@@ -16,12 +16,12 @@ public class ReportController {
 
     @GetMapping("/agreement")
     public Map<String, Object> agreement(@PathVariable Long jobId) {
-        return agreement.jobReport(jobId);
+        return agreement.jobReport(jobId, com.datalabel.security.WorkerIdentityAccess.mayReadWorkerIdentity());
     }
 
     @GetMapping("/monitor")
     public Map<String, Object> monitor(@PathVariable Long jobId) {
-        return agreement.monitor(jobId);
+        return agreement.monitor(jobId, com.datalabel.security.WorkerIdentityAccess.mayReadWorkerIdentity());
     }
 
     /** Per-worker view of where they disagreed with gold (for self-review or admin audit). */

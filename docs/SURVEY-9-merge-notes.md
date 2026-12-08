@@ -27,7 +27,11 @@
   lock is taken; the unit row is already locked by this transaction, so it cannot deadlock, but it is a write after the seq bump.
 - **Worker identity.** `/results?since=` rows carry an opaque per-job pseudonym `worker`; `worker_sub`/`worker_username` only for
   admin sessions and tokens created with `includeWorkerIdentity=true` (docs/AUTH.md). AmiWest's token must set the flag.
-  `/export` is still denied to SERVICE tokens; consensus `/results` is unchanged.
+  `/export` is still denied to SERVICE tokens; consensus `/results` is unchanged. **`/export` and the per-worker reports**
+  (`/reports/agreement`, `/reports/monitor`) follow the same rule: a read-only (JOB_READ) token without `includeWorkerIdentity`
+  no longer gets `userId`/`username`/`promotedByUserId`; it gets the per-job `worker` pseudonym (`promotedBy` on units), the same
+  value as the feed. Admin sessions and tokens with the flag are unchanged. (An earlier version of these notes said `/export`
+  was unaffected; a JOB_READ token could read identities through it.)
 - **Skip in light jobs** (`goldCadence = 0`): `{skip:true}` goes to `unit_skip`, not `judgment`. The unit stays OPEN, is not counted
   and is not completed, is not served to that worker again, and is **omitted** from the feed (decision: a skip carries nothing the
   caller can act on). The submit endpoint answers `{ok:true, skipped:true}`. Other jobs: unchanged.
@@ -43,3 +47,21 @@
   `RestExceptionHandler`; it is not new.
 - `Job.goldCadence` is `Integer` (omitted = 3, 0 = light). The job builder and settings panel send 3 for an empty box, never 0.
 - Every judgment submit still takes the per-job row lock (briefly, at the end), for all templates.
+
+**Round 2 additions**
+- **Feed snapshot.** Both feed queries (judgments, tombstones) are bounded by `seq <= current` (the counter read first), so a
+  judgment and a later tombstone committing between the two reads can no longer make `next_cursor` skip the judgment for good.
+  `JudgmentFeedSnapshotIT` reproduces it with a hook between the two queries.
+- **Promotion attribution.** `GoldPromotionService.maybePromote(unit, job, judgments)` now returns whether it credited the new,
+  not-yet-saved judgment; `promotedFromJudgmentId` is filled in only then. A unit an admin promoted by hand keeps its attribution
+  when that admin later answers it.
+- **Lock order on tombstone paths.** `ConcernService.editPayload` and `WorkerOpsService.revertWorker/revertJudgment` flush unit and
+  judgment changes before `tombstones.record(...)`, so the order stays unit then job.
+- **Rollback caveat.** During a rollback, an old pod takes the job row first and then the unit row; with the new code (unit then
+  job) the two can deadlock. Postgres aborts one transaction, which the caller retries; it is transient and ends once the old pods
+  are gone.
+- **`LABELHIVE_FEED_SECRET`.** If it is set after a secret was already generated in `server_secret`, the configured value wins and
+  **every pseudonym changes** (callers lose the link to earlier rows). Decide on the secret before the first caller uses the feed.
+- **MCP `submitJudgment`** returns `{ok:true, skipped:true}` for a light-job skip, as the task endpoint does.
+- Existing tests edited for behaviour that changed on purpose: `JudgmentFeedServiceTest` (stubs the bounded queries),
+  `ApiTokenWebTest` (a JOB_READ token without the flag now goes through `exportJob(id, false)`).

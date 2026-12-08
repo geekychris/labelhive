@@ -172,7 +172,13 @@ incremental feed does not reopen that by default:
 * Tokens carry `ROLE_ADMIN` only so the route rules match; the feed decides on the *kind* of authentication, not the role.
 * The pseudonym key is `datalabel.feed.pseudonym-secret` (env `LABELHIVE_FEED_SECRET`). If it is blank, a random key is generated on first
   use and kept in the `server_secret` table, so it is stable across restarts and replicas. Rotating it changes every pseudonym.
-  Never log it.
+  Never log it. If it is set after a secret was already generated, every pseudonym changes.
+
+**`/export` and per-worker reports.** The same rule covers `GET /api/jobs/{id}/export` and the per-worker reports
+(`/reports/agreement`, `/reports/monitor`). A read-only (`JOB_READ`) token can reach these on its job, so without
+`includeWorkerIdentity` it gets the per-job `worker` pseudonym (the same value as in `/results?since=`; units show `promotedBy`)
+instead of `userId`, `username` and `promotedByUserId`. With the flag, and for admin sessions, the real identities are returned as
+before. `SERVICE` tokens are still denied `/export`.
 
 ### MCP and the Python SDK against a deployed instance
 

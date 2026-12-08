@@ -57,8 +57,12 @@ public class JudgmentFeedService {
         int size = limit == null || limit <= 0 ? DEFAULT_LIMIT : Math.min(limit, MAX_LIMIT);
 
         // Judgments and tombstones share one per-job counter: merge by seq and cut at `size`.
-        List<Judgment> js = judgments.findByJobIdAndSeqGreaterThanOrderBySeqAsc(jobId, after, PageRequest.of(0, size));
-        List<JudgmentTombstone> ts = tombstones.findByJobIdAndSeqGreaterThanOrderBySeqAsc(jobId, after, PageRequest.of(0, size));
+        // Under READ COMMITTED each query has its own snapshot. Both are bounded by `current` (read above) so that a
+        // judgment committing between the two reads cannot be skipped while a later tombstone is seen: every seq up to
+        // the committed counter has committed (each bump holds the job row until commit), nothing above it is read.
+        long upTo = current == null ? 0 : current;
+        List<Judgment> js = judgments.findByJobIdAndSeqGreaterThanAndSeqLessThanEqualOrderBySeqAsc(jobId, after, upTo, PageRequest.of(0, size));
+        List<JudgmentTombstone> ts = tombstones.findByJobIdAndSeqGreaterThanAndSeqLessThanEqualOrderBySeqAsc(jobId, after, upTo, PageRequest.of(0, size));
         List<Object> page = new ArrayList<>(js.size() + ts.size());
         int a = 0, b = 0;
         while (page.size() < size && (a < js.size() || b < ts.size())) {

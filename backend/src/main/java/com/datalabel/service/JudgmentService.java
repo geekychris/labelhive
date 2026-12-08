@@ -77,6 +77,7 @@ public class JudgmentService {
             return Judgment.builder().unitId(unitId).userId(userId).jobId(job.getId()).answer(answer).timeMs(timeMs).build();
         }
 
+        boolean creditedThisJudgment = false;
         boolean wasGold = unit.isGold();
         Boolean goldCorrect = wasGold
                 ? template.answersEqual(job.getTemplateConfig(), unit.getGoldAnswer(), answer)
@@ -109,7 +110,7 @@ public class JudgmentService {
                 unit.setStatus(UnitStatus.COMPLETED);
                 if (job.isAutoPromoteToGold()) {
                     if (all == null) { all = new ArrayList<>(judgments.findByUnitId(unit.getId())); all.add(j); }
-                    promotion.maybePromote(unit, job, all);
+                    creditedThisJudgment = promotion.maybePromote(unit, job, all);
                 } else {
                     promotion.maybePromote(unit, job); // returns at once for jobs that do not auto-promote
                 }
@@ -129,8 +130,9 @@ public class JudgmentService {
         judgments.save(j);
 
         // Promotion ran before this judgment had an id; if it credited this answer, fill the id in (unit row, already ours).
-        if (unit.getSource() == UnitSource.PROMOTED && unit.getPromotedFromJudgmentId() == null
-                && userId.equals(unit.getPromotedByUserId())) {
+        // Only when maybePromote credited this very judgment: a unit an admin promoted by hand, later answered by
+        // that admin, must keep its own attribution.
+        if (creditedThisJudgment) {
             unit.setPromotedFromJudgmentId(j.getId());
             units.save(unit);
         }

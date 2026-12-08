@@ -44,6 +44,7 @@ class ApiTokenWebTest {
         when(repo.findByTokenHash(ApiTokens.hash(REVOKED))).thenReturn(Optional.of(
                 ApiToken.builder().id(2L).name("old").jobId(7L).revokedAt(Instant.now()).build()));
         when(exporter.exportJob(7L)).thenReturn(Map.of("jobId", 7L));
+        when(exporter.exportJob(7L, false)).thenReturn(Map.of("jobId", 7L)); // token without includeWorkerIdentity
     }
 
     @Test void validTokenExportsItsJob() throws Exception {
