@@ -30,6 +30,7 @@ class ApiTokenUnitScopeWebTest {
     static final String TOKEN = "lh_" + UUID.randomUUID();
 
     @Autowired MockMvc mvc;
+    @MockitoBean com.datalabel.service.WorkerPseudonyms workerPseudonyms;
     @MockitoBean ApiTokenRepository repo;
     @MockitoBean AppUserRepository users;
     @MockitoBean JudgmentRepository judgments;

@@ -176,7 +176,7 @@ incremental feed does not reopen that by default:
 
 **`/export` and per-worker reports.** The same rule covers `GET /api/jobs/{id}/export` and the per-worker reports
 (`/reports/agreement`, `/reports/monitor`). A read-only (`JOB_READ`) token can reach these on its job, so without
-`includeWorkerIdentity` it gets the per-job `worker` pseudonym (the same value as in `/results?since=`; units show `promotedBy`)
+`includeWorkerIdentity` it gets the per-job `worker` pseudonym (the same value as in `/results?since=`; `GET /units` shows `promotedBy`)
 instead of `userId`, `username` and `promotedByUserId`. With the flag, and for admin sessions, the real identities are returned as
 before. `SERVICE` tokens are still denied `/export`.
 

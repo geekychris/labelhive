@@ -38,6 +38,7 @@ class ServiceTokenWebTest {
     static final String JSON = "{\"name\":\"s\",\"templateType\":\"FREE_TEXT\",\"templateConfig\":{}}";
 
     @Autowired MockMvc mvc;
+    @MockitoBean com.datalabel.service.WorkerPseudonyms workerPseudonyms;
     @MockitoBean ApiTokenRepository repo;
     @MockitoBean AppUserRepository users;
     @MockitoBean JobRepository jobRepo;

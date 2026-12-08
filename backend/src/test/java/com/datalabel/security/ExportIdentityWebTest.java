@@ -7,6 +7,12 @@ import com.datalabel.domain.ApiTokenScope;
 import com.datalabel.repository.ApiTokenRepository;
 import com.datalabel.repository.AppUserRepository;
 import com.datalabel.service.*;
+import com.datalabel.controller.UnitController;
+import com.datalabel.domain.Unit;
+import com.datalabel.repository.JudgmentRepository;
+import com.datalabel.domain.AppUser;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -25,7 +31,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 /** /export and the per-worker reports show real identities only to admin sessions and tokens with includeWorkerIdentity. */
-@WebMvcTest(controllers = {JobController.class, ReportController.class})
+@WebMvcTest(controllers = {JobController.class, ReportController.class, UnitController.class})
 @Import({OidcSecurityConfig.class, CurrentUser.class, ApiTokens.class})
 class ExportIdentityWebTest {
     static final String READ = "lh_" + UUID.randomUUID();
@@ -40,6 +46,8 @@ class ExportIdentityWebTest {
     @MockitoBean AgreementService agreement;
     @MockitoBean UnitService unitService;
     @MockitoBean ResultsService results;
+    @MockitoBean JudgmentRepository judgmentRepo;
+    @MockitoBean WorkerPseudonyms pseudonyms;
 
     @BeforeEach void setup() {
         when(repo.findByTokenHash(ApiTokens.hash(READ))).thenReturn(Optional.of(
@@ -48,6 +56,12 @@ class ExportIdentityWebTest {
                 ApiToken.builder().id(2L).name("ro+id").jobId(7L).includeWorkerIdentity(true).build()));
         when(repo.findByTokenHash(ApiTokens.hash(SERVICE))).thenReturn(Optional.of(
                 ApiToken.builder().id(3L).name("svc").scope(ApiTokenScope.SERVICE).build()));
+        Unit u = new Unit(); u.setId(5L); u.setJobId(7L); u.setPromotedByUserId(42L);
+        when(unitService.get(5L)).thenReturn(u);
+        when(unitService.list(7L)).thenReturn(java.util.List.of(u));
+        AppUser promoter = new AppUser(); promoter.setUsername("alice");
+        when(users.findById(42L)).thenReturn(Optional.of(promoter));
+        when(pseudonyms.of(7L, 42L)).thenReturn("abcd1234abcd1234");
         when(exporter.exportJob(anyLong(), anyBoolean())).thenReturn(Map.of("jobId", 7L));
         when(exporter.exportJob(anyLong())).thenReturn(Map.of("jobId", 7L));
         when(agreement.jobReport(anyLong(), anyBoolean())).thenReturn(Map.of());
@@ -83,5 +97,23 @@ class ExportIdentityWebTest {
         verify(agreement).monitor(7L, true);
         mvc.perform(get("/api/jobs/7/reports/monitor").with(user("root").roles("ADMIN"))).andExpect(status().isOk());
         verify(agreement, times(2)).monitor(7L, true);
+    }
+
+    @Test void unitsHidePromoterIdentityFromTokenWithoutTheFlag() throws Exception {
+        mvc.perform(get("/api/jobs/7/units/5").header("Authorization", b(READ))).andExpect(status().isOk())
+                .andExpect(jsonPath("$.promotedByUserId").doesNotExist())
+                .andExpect(jsonPath("$.promotedByUsername").doesNotExist())
+                .andExpect(jsonPath("$.promotedBy").value("abcd1234abcd1234"));
+        mvc.perform(get("/api/jobs/7/units").header("Authorization", b(READ))).andExpect(status().isOk())
+                .andExpect(jsonPath("$[0].promotedByUserId").doesNotExist())
+                .andExpect(jsonPath("$[0].promotedByUsername").doesNotExist())
+                .andExpect(jsonPath("$[0].promotedBy").value("abcd1234abcd1234"));
+    }
+    @Test void unitsShowPromoterIdentityWithTheFlagAndToAdmins() throws Exception {
+        mvc.perform(get("/api/jobs/7/units/5").header("Authorization", b(READ_FLAGGED))).andExpect(status().isOk())
+                .andExpect(jsonPath("$.promotedByUserId").value(42))
+                .andExpect(jsonPath("$.promotedByUsername").value("alice"));
+        mvc.perform(get("/api/jobs/7/units").with(user("root").roles("ADMIN"))).andExpect(status().isOk())
+                .andExpect(jsonPath("$[0].promotedByUsername").value("alice"));
     }
 }

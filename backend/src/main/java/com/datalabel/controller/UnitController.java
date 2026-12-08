@@ -28,9 +28,12 @@ public class UnitController {
     private final AppUserRepository users;
     private final JudgmentRepository judgments;
     private final ObjectMapper mapper;
+    private final com.datalabel.service.WorkerPseudonyms pseudonyms;
 
     public UnitController(UnitService units, AppUserRepository users,
-                          JudgmentRepository judgments, ObjectMapper mapper) {
+                          JudgmentRepository judgments, ObjectMapper mapper,
+                          com.datalabel.service.WorkerPseudonyms pseudonyms) {
+        this.pseudonyms = pseudonyms;
         this.units = units; this.users = users;
         this.judgments = judgments; this.mapper = mapper;
     }
@@ -47,7 +50,7 @@ public class UnitController {
             Integer matches    = u.isGold() && mm != null ? mm[0] : null;
             Integer mismatches = u.isGold() && mm != null ? mm[1] : null;
             List<GoldJudgmentBreakdown> bd = u.isGold() ? breakdownByUnit.get(u.getId()) : null;
-            return AdminUnitDto.from(u, nameById.get(u.getPromotedByUserId()), matches, mismatches, bd);
+            return redact(jobId, u, AdminUnitDto.from(u, nameById.get(u.getPromotedByUserId()), matches, mismatches, bd));
         }).toList();
     }
 
@@ -82,7 +85,14 @@ public class UnitController {
         if (!jobId.equals(u.getJobId())) throw new ResponseStatusException(HttpStatus.NOT_FOUND);
         String name = u.getPromotedByUserId() == null ? null
                 : users.findById(u.getPromotedByUserId()).map(AppUser::getUsername).orElse(null);
-        return AdminUnitDto.from(u, name);
+        return redact(jobId, u, AdminUnitDto.from(u, name));
+    }
+
+    /** Tokens without includeWorkerIdentity see the per-job pseudonym of the promoter, never the user id or username. */
+    private AdminUnitDto redact(Long jobId, Unit u, AdminUnitDto dto) {
+        if (com.datalabel.security.WorkerIdentityAccess.mayReadWorkerIdentity()) return dto;
+        return dto.withPromoterPseudonym(u.getPromotedByUserId() == null ? null
+                : pseudonyms.of(jobId, u.getPromotedByUserId()));
     }
 
     private Map<Long, String> lookupPromoters(List<Unit> all) {

@@ -33,6 +33,7 @@ class JudgmentFeedWebTest {
     static final String READ = "lh_" + UUID.randomUUID();
 
     @Autowired MockMvc mvc;
+    @MockitoBean com.datalabel.service.WorkerPseudonyms workerPseudonyms;
     @MockitoBean ApiTokenRepository repo;
     @MockitoBean AppUserRepository users;
     @MockitoBean JobRepository jobRepo;
