@@ -6,7 +6,6 @@ import com.datalabel.sdk.TemplateType;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.BeforeEach;
-import org.junit.jupiter.api.condition.EnabledIf;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.security.crypto.password.PasswordEncoder;
@@ -20,11 +19,10 @@ import java.util.List;
 import java.util.UUID;
 
 /**
- * Shared Postgres (Testcontainers; skipped without Docker, runs in the AmiWest project session / CI) and helpers for the
+ * Shared Postgres (Testcontainers; each subclass carries @EnabledIf(dockerAvailable) and is skipped without Docker; runs in the AmiWest project session / CI) and helpers for the
  * SURVEY-14 integration tests: one light FACE_IDENTIFY job per test, units "a", "b", ..., and workers.
  */
 @SpringBootTest
-@EnabledIf(value = "com.datalabel.service.Survey14ITBase#dockerAvailable", disabledReason = "needs Docker")
 abstract class Survey14ITBase {
     static boolean dockerAvailable() { return DockerClientFactory.instance().isDockerAvailable(); }
 
@@ -42,9 +40,9 @@ abstract class Survey14ITBase {
         r.add("datalabel.oidc.issuer", () -> "https://auth.example.test");
         r.add("datalabel.oidc.client-secret", () -> "test-only-not-a-secret");
         r.add("datalabel.oidc.client-id", () -> "labelhive-test");
-        r.add("spring.datasource.url", PG::getJdbcUrl);
-        r.add("spring.datasource.username", PG::getUsername);
-        r.add("spring.datasource.password", PG::getPassword);
+        r.add("spring.datasource.url", () -> PG == null ? "" : PG.getJdbcUrl());
+        r.add("spring.datasource.username", () -> PG == null ? "" : PG.getUsername());
+        r.add("spring.datasource.password", () -> PG == null ? "" : PG.getPassword());
     }
 
     @Autowired ObjectMapper mapper;

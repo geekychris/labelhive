@@ -9,6 +9,7 @@ import java.util.concurrent.*;
 import static org.assertj.core.api.Assertions.assertThat;
 
 /** A bulk import of a changed payload must never write an old status over a concurrent archive, in either order. */
+@org.junit.jupiter.api.condition.EnabledIf(value = "com.datalabel.service.Survey14ITBase#dockerAvailable", disabledReason = "needs Docker")
 class ArchiveRaceBulkImportIT extends Survey14ITBase {
     static final String CHANGED = "{\"units\":[{\"externalId\":\"a\",\"payload\":{\"images\":[\"changed\"]}}]}";
 
