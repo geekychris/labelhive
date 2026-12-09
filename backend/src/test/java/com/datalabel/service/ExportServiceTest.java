@@ -87,5 +87,11 @@ class ExportServiceTest {
         Map<String, Object> full = svc.exportJob(1L);
         Map<String, Object> fj = (Map<String, Object>) ((List<?>) ((Map<String, Object>) ((List<?>) full.get("units")).get(0)).get("judgments")).get(0);
         assertThat(fj).containsEntry("userId", 5L).containsEntry("username", "ann").doesNotContainKey("worker");
+        assertThat(fj).containsEntry("worker_oidc", false).containsEntry("worker_sub", null);   // local account: no sub
+        assertThat(j1).doesNotContainKeys("worker_oidc", "worker_sub");                           // pseudonymised: unchanged
+        ann.setOidcSubject("sub-ann");
+        Map<String, Object> oidc = svc.exportJob(1L);
+        Map<String, Object> oj = (Map<String, Object>) ((List<?>) ((Map<String, Object>) ((List<?>) oidc.get("units")).get(0)).get("judgments")).get(0);
+        assertThat(oj).containsEntry("worker_oidc", true).containsEntry("worker_sub", "sub-ann").containsEntry("username", "ann");
     }
 }

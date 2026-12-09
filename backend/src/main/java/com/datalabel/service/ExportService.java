@@ -36,13 +36,17 @@ public class ExportService {
         this.units = units; this.judgments = judgments; this.users = users; this.jobs = jobs;
     }
 
-    private Map<String, Object> judgmentRow(Long jobId, Judgment j, Map<Long, String> usernames, boolean identity) {
+    private Map<String, Object> judgmentRow(Long jobId, Judgment j, Map<Long, String> usernames, Map<Long, String> subjects, boolean identity) {
         // LinkedHashMap, not Map.of: goldCorrect/createdAt are null for non-gold judgments.
         Map<String, Object> m = new LinkedHashMap<>();
         m.put("id", j.getId());
         if (identity) {
             m.put("userId", j.getUserId());
             m.put("username", usernames.getOrDefault(j.getUserId(), "user-" + j.getUserId()));
+            // Same rule as the results feed: an OIDC subject, or null for a local account; never the username.
+            String sub = subjects.get(j.getUserId());
+            m.put("worker_oidc", sub != null);
+            m.put("worker_sub", sub);
         } else {
             m.put("worker", pseudonyms.of(jobId, j.getUserId())); // same value as the results feed's "worker"
         }
@@ -67,11 +71,15 @@ public class ExportService {
         List<Judgment> all = judgments.findByJobId(jobId);
 
         Map<Long, String> usernames = new HashMap<>();
-        if (includeIdentity) for (AppUser u : users.findAll()) usernames.put(u.getId(), u.getUsername());
+        Map<Long, String> subjects = new HashMap<>();
+        if (includeIdentity) for (AppUser u : users.findAll()) {
+            usernames.put(u.getId(), u.getUsername());
+            if (u.getOidcSubject() != null) subjects.put(u.getId(), u.getOidcSubject());
+        }
 
         Map<Long, List<Map<String, Object>>> byUnit = new HashMap<>();
         for (Judgment j : all) {
-            byUnit.computeIfAbsent(j.getUnitId(), k -> new java.util.ArrayList<>()).add(judgmentRow(jobId, j, usernames, includeIdentity));
+            byUnit.computeIfAbsent(j.getUnitId(), k -> new java.util.ArrayList<>()).add(judgmentRow(jobId, j, usernames, subjects, includeIdentity));
         }
 
         List<Map<String, Object>> rows = new java.util.ArrayList<>();

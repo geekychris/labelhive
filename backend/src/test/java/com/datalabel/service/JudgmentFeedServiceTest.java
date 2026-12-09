@@ -91,7 +91,13 @@ class JudgmentFeedServiceTest {
         var r = rows(svc.feed(5L, "", 2, true));
         assertThat(r.get(0)).containsEntry("worker_sub", "sub-ann").containsEntry("worker_username", "ann")
                 .containsKey("worker");
-        assertThat(r.get(1)).containsEntry("worker_sub", "bob").containsEntry("worker_username", "bob");   // local account: username
+        assertThat(r.get(1)).containsEntry("worker_sub", null).containsEntry("worker_username", "bob");   // local account: no sub
+    }
+    @Test void identityRowsSayWhetherWorkerSubIsAnOidcSubject() {
+        var r = rows(svc.feed(5L, "", 2, true));
+        assertThat(r.get(0)).containsEntry("worker_oidc", true).containsEntry("worker_sub", "sub-ann");
+        assertThat(r.get(1)).containsEntry("worker_oidc", false).containsEntry("worker_sub", null)
+                .containsEntry("worker_username", "bob");
     }
     @Test void pseudonymIsStablePerWorkerAndJobAndDiffersAcrossJobsAndWorkers() {
         var r = rows(svc.feed(5L, "", 5));
