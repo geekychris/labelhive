@@ -99,6 +99,26 @@ public class OidcSecurityConfig {
         return h != null && h.regionMatches(true, 0, "Bearer " + ApiTokens.PREFIX, 0, 7 + ApiTokens.PREFIX.length());
     }
 
+    /** Saves only GET page navigations to UI routes; no {@code ?continue} marker is added or required. */
+    static org.springframework.security.web.savedrequest.RequestCache pageRequestCache(RequestMatcher api) {
+        var cache = new org.springframework.security.web.savedrequest.HttpSessionRequestCache();
+        cache.setMatchingRequestParameterName(null);
+        RequestMatcher nonPage = new OrRequestMatcher(api,
+                new AntPathRequestMatcher("/oauth2/**"), new AntPathRequestMatcher("/login/**"),
+                new AntPathRequestMatcher("/logout"), new AntPathRequestMatcher("/actuator/**"),
+                new AntPathRequestMatcher("/error"), new AntPathRequestMatcher("/favicon.ico"),
+                new AntPathRequestMatcher("/assets/**"),
+                r -> r.getHeader("X-Requested-With") != null);
+        RequestMatcher get = new AntPathRequestMatcher("/**", "GET");
+        RequestMatcher htmlAccepted = r -> {
+            String a = r.getHeader("Accept");
+            return a == null || a.contains("text/html") || a.contains("application/xhtml");
+        };
+        cache.setRequestMatcher(new org.springframework.security.web.util.matcher.AndRequestMatcher(
+                get, new org.springframework.security.web.util.matcher.NegatedRequestMatcher(nonPage), htmlAccepted));
+        return cache;
+    }
+
     @Bean
     public SecurityFilterChain signInFilterChain(HttpSecurity http, SignInMode mode,
                                                  ObjectProvider<LazyOidcClientRegistrationRepository> repoProvider,
@@ -116,6 +136,10 @@ public class OidcSecurityConfig {
         // sign-out form). The token is loaded on every request so the cookie exists.
         CsrfTokenRequestAttributeHandler csrfHandler = new CsrfTokenRequestAttributeHandler();
         csrfHandler.setCsrfRequestAttributeName(null);
+
+        // Only real page navigations may become the post-sign-in target; API, SSE, MCP, XHR/fetch and
+        // non-GET requests are never saved (they get a 401 instead of being replayed after login).
+        http.requestCache(rc -> rc.requestCache(pageRequestCache(api)));
 
         http
                 .csrf(c -> c

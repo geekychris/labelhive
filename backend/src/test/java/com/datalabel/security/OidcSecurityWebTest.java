@@ -101,6 +101,15 @@ class OidcSecurityWebTest {
         assertThat(saved).as("saved request after a 401 API call").isNull();
     }
 
+    @Test void deepUiLinkIsSavedAsThePostSignInTargetWithoutContinueParam() throws Exception {
+        var res = mvc.perform(get("/work").header("Accept", "text/html")).andExpect(status().isFound()).andReturn();
+        var session = res.getRequest().getSession(false);
+        Object saved = session == null ? null : session.getAttribute("SPRING_SECURITY_SAVED_REQUEST");
+        assertThat(saved).isNotNull();
+        assertThat(((org.springframework.security.web.savedrequest.SavedRequest) saved).getRedirectUrl())
+                .endsWith("/work").doesNotContain("continue");
+    }
+
     @Test void registrationIdIsNeutral() {
         assertThat(OidcSecurityConfig.REGISTRATION_ID).isEqualTo("oidc");
         assertThat(OidcSecurityConfig.LOGIN_PATH).isEqualTo("/oauth2/authorization/oidc");
