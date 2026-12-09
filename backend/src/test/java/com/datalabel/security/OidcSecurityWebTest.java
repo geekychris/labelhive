@@ -93,6 +93,14 @@ class OidcSecurityWebTest {
         mvc.perform(get("/api/auth/me").header("Accept", "text/html")).andExpect(status().isUnauthorized());
     }
 
+    @Test void apiCallRejectedWith401IsNotSavedAsThePostSignInTarget() throws Exception {
+        // A SPA fetch() sends Accept: */* and no X-Requested-With; it must not become the post-login redirect.
+        var res = mvc.perform(get("/api/jobs").header("Accept", "*/*")).andExpect(status().isUnauthorized()).andReturn();
+        var session = res.getRequest().getSession(false);
+        Object saved = session == null ? null : session.getAttribute("SPRING_SECURITY_SAVED_REQUEST");
+        assertThat(saved).as("saved request after a 401 API call").isNull();
+    }
+
     @Test void registrationIdIsNeutral() {
         assertThat(OidcSecurityConfig.REGISTRATION_ID).isEqualTo("oidc");
         assertThat(OidcSecurityConfig.LOGIN_PATH).isEqualTo("/oauth2/authorization/oidc");
