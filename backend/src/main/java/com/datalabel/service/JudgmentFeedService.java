@@ -100,7 +100,11 @@ public class JudgmentFeedService {
                 m.put("worker", pseudonyms.of(jobId, j.getUserId()));
                 if (includeIdentity) {
                     AppUser w = userById.get(j.getUserId());
-                    m.put("worker_sub", w == null ? null : (w.getOidcSubject() != null ? w.getOidcSubject() : w.getUsername()));
+                    // worker_sub is an identity-provider subject or null, never a username (a local account may be named
+                    // like someone else's subject); worker_oidc says which.
+                    String sub = w == null ? null : w.getOidcSubject();
+                    m.put("worker_oidc", sub != null);
+                    m.put("worker_sub", sub);
                     m.put("worker_username", w == null ? null : w.getUsername());
                 }
                 m.put("was_gold", j.isWasGold());

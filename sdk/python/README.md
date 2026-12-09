@@ -110,9 +110,10 @@ page = hive.judgments_since(job_id, page["next_cursor"])                 # each 
 hive.archive_units(job_id, ["photo-1"])                                  # no longer served; idempotent
 ```
 
-Rows carry `worker`, an opaque per-job pseudonym. `worker_sub` / `worker_username` appear only if the token was
+Rows carry `worker`, an opaque per-job pseudonym. `worker_sub` / `worker_oidc` / `worker_username` appear only if the token was
 created with `includeWorkerIdentity=true` (`POST /api/tokens {"name": "...", "includeWorkerIdentity": true}` in an
-admin session; see `docs/AUTH.md`). A row with `deleted: true` is a tombstone: that judgment was removed, forget its
+admin session; see `docs/AUTH.md`). `worker_oidc` is `true` when `worker_sub` is an OIDC subject; for a local account it is `false` and
+`worker_sub` is `null` (use `worker_username`). A row with `deleted: true` is a tombstone: that judgment was removed, forget its
 answer. A worker's skip on a light job is not a judgment and never appears (the item stays open for others).
 
 `gold_cadence=0` with `min_judgments=max_judgments=1` makes a *light* job. A read-only (`JOB_READ`) token can call

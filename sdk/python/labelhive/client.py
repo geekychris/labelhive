@@ -216,9 +216,11 @@ class LabelHive:
 
         Pass ``""`` the first time, then the previous ``next_cursor``. Every judgment is returned exactly once.
         Each row has ``cursor, judgment_id, unit_id, external_id, answer, worker, was_gold, created_at``.
-        ``worker`` is an opaque per-job pseudonym (same worker, same job: same value). ``worker_sub`` and
-        ``worker_username`` are present only when the token was created with ``includeWorkerIdentity=true`` (or
-        for an admin session). A **tombstone** row ``{cursor, deleted: True, judgment_id, unit_id, external_id}``
+        ``worker`` is an opaque per-job pseudonym (same worker, same job: same value). ``worker_sub``,
+        ``worker_oidc`` and ``worker_username`` are present only when the token was created with
+        ``includeWorkerIdentity=true`` (or for an admin session). ``worker_oidc`` is True when ``worker_sub`` is the
+        user's OIDC subject; for a local account it is False and ``worker_sub`` is None (only ``worker_username``
+        identifies them). Never treat ``worker_sub`` as a username. A **tombstone** row ``{cursor, deleted: True, judgment_id, unit_id, external_id}``
         means that judgment was deleted: drop its answer. Light-job skips never appear. A cursor ahead of the
         job raises a 400. Works with a read-only token."""
         path = f"/api/jobs/{job_id}/results?since={since}"

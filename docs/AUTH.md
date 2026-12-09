@@ -168,6 +168,12 @@ incremental feed does not reopen that by default:
   `includeWorkerIdentity: true`. The flag is explicit and defaults to `false`; it is accepted by both token-create calls
   (`POST /api/tokens` and `POST /api/jobs/{id}/tokens`), echoed in the token summary, and anything other than a JSON boolean is a 400.
   Stored in `api_token.include_worker_identity` (V13). Existing tokens keep `false`.
+  `worker_oidc` (boolean) is added next to them and says what `worker_sub` is: `true` means `worker_sub` is the user's OIDC
+  (identity-provider) subject; `false` means the user is a local account, `worker_sub` is **null**, and only `worker_username` identifies
+  them. A username is never placed in `worker_sub`, because an admin can create a local account named like another app's OIDC subject.
+  `/export` follows the same rule: identity rows carry `worker_oidc` and `worker_sub` beside `userId` / `username`; pseudonymised rows are unchanged.
+  **Compatibility (SURVEY-15):** `worker_sub` used to fall back to the username for local accounts; it is now null for them. AmiWest
+  (AMIWEST-24) is the only known consumer and agreed to this change.
   AmiWest's token sets it because it records who labelled what: `POST /api/tokens {"name":"amiwest","includeWorkerIdentity":true}`.
 * Tokens carry `ROLE_ADMIN` only so the route rules match; the feed decides on the *kind* of authentication, not the role.
 * The pseudonym key is `datalabel.feed.pseudonym-secret` (env `LABELHIVE_FEED_SECRET`). If it is blank, a random key is generated on first
