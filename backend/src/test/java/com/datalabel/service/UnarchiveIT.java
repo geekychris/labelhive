@@ -7,7 +7,6 @@ import java.util.List;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-@org.junit.jupiter.api.condition.EnabledIf(value = "com.datalabel.service.Survey14ITBase#dockerAvailable", disabledReason = "needs Docker")
 class UnarchiveIT extends Survey14ITBase {
     @Test void unarchiveWorksAndIsIdempotent() {
         Job job = lightJob("a", "b", "c");

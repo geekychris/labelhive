@@ -12,39 +12,24 @@ import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.transaction.support.TransactionTemplate;
-import org.testcontainers.DockerClientFactory;
-import org.testcontainers.containers.PostgreSQLContainer;
 
 import java.util.List;
 import java.util.UUID;
 
 /**
- * Shared Postgres (Testcontainers; each subclass carries @EnabledIf(dockerAvailable) and is skipped without Docker; runs in the AmiWest project session / CI) and helpers for the
+ * Shared Postgres (SPRING_DATASOURCE_URL or Testcontainers, a fresh schema per class; see PostgresTestSupport) and helpers for the
  * SURVEY-14 integration tests: one light FACE_IDENTIFY job per test, units "a", "b", ..., and workers.
  */
 @SpringBootTest
 abstract class Survey14ITBase {
-    /** Set LABELHIVE_IT_JDBC_URL (+ _USER, _PASSWORD) to run these ITs against an existing empty Postgres when Docker is absent. */
-    static final String EXT_URL = System.getenv("LABELHIVE_IT_JDBC_URL");
-    static boolean dockerAvailable() { return EXT_URL != null || DockerClientFactory.instance().isDockerAvailable(); }
-
-    private static final PostgreSQLContainer<?> PG;
-    static {
-        if (EXT_URL == null && DockerClientFactory.instance().isDockerAvailable()) {
-            PG = new PostgreSQLContainer<>("postgres:16-alpine").withDatabaseName("datalabel").withUsername("datalabel")
-                    .withPassword(UUID.randomUUID().toString());
-            PG.start();
-        } else PG = null;
-    }
+    private static final PostgresTestSupport.DbHandle DB = PostgresTestSupport.newSchema();
 
     @DynamicPropertySource
     static void props(DynamicPropertyRegistry r) {
         r.add("datalabel.oidc.issuer", () -> "https://auth.example.test");
         r.add("datalabel.oidc.client-secret", () -> "test-only-not-a-secret");
         r.add("datalabel.oidc.client-id", () -> "labelhive-test");
-        r.add("spring.datasource.url", () -> PG == null ? (EXT_URL == null ? "" : EXT_URL) : PG.getJdbcUrl());
-        r.add("spring.datasource.username", () -> PG == null ? System.getenv().getOrDefault("LABELHIVE_IT_JDBC_USER", "") : PG.getUsername());
-        r.add("spring.datasource.password", () -> PG == null ? System.getenv().getOrDefault("LABELHIVE_IT_JDBC_PASSWORD", "") : PG.getPassword());
+        DB.springProps(r);
     }
 
     @Autowired ObjectMapper mapper;

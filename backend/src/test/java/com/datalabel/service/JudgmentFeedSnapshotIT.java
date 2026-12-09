@@ -7,7 +7,6 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.condition.EnabledIf;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.transaction.TransactionDefinition;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -15,8 +14,6 @@ import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.transaction.support.TransactionTemplate;
-import org.testcontainers.DockerClientFactory;
-import org.testcontainers.containers.PostgreSQLContainer;
 
 import java.util.List;
 import java.util.Map;
@@ -30,30 +27,18 @@ import static org.assertj.core.api.Assertions.assertThat;
  * reproduction of the skip: after the judgment query has run, judgment 2 and tombstone 3 commit (a hook on the second
  * query). Without the {@code seq <= current} bound the tombstone query returns 3, the page ends at cursor 3, and
  * judgment 2 is never delivered. With it, page 1 stops at 1 and page 2 delivers judgment 2 then tombstone 3.
- * (Testcontainers; skipped without Docker, runs in CI.)
+ * (SPRING_DATASOURCE_URL or Testcontainers.)
  */
 @SpringBootTest
-@EnabledIf(value = "com.datalabel.service.JudgmentFeedSnapshotIT#dockerAvailable", disabledReason = "needs Docker")
 class JudgmentFeedSnapshotIT {
-    static boolean dockerAvailable() { return DockerClientFactory.instance().isDockerAvailable(); }
-
-    private static final PostgreSQLContainer<?> PG;
-    static {
-        if (DockerClientFactory.instance().isDockerAvailable()) {
-            PG = new PostgreSQLContainer<>("postgres:16-alpine").withDatabaseName("datalabel").withUsername("datalabel")
-                    .withPassword(UUID.randomUUID().toString());
-            PG.start();
-        } else PG = null;
-    }
+    private static final PostgresTestSupport.DbHandle DB = PostgresTestSupport.newSchema();
 
     @DynamicPropertySource
     static void props(DynamicPropertyRegistry r) {
         r.add("datalabel.oidc.issuer", () -> "https://auth.example.test");
         r.add("datalabel.oidc.client-secret", () -> "test-only-not-a-secret");
         r.add("datalabel.oidc.client-id", () -> "labelhive-test");
-        r.add("spring.datasource.url", PG::getJdbcUrl);
-        r.add("spring.datasource.username", PG::getUsername);
-        r.add("spring.datasource.password", PG::getPassword);
+        DB.springProps(r);
     }
 
     @Autowired ObjectMapper mapper;

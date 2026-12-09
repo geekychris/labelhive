@@ -1,10 +1,6 @@
 package com.datalabel.service;
 
-import org.flywaydb.core.Flyway;
 import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.condition.EnabledIf;
-import org.testcontainers.DockerClientFactory;
-import org.testcontainers.containers.PostgreSQLContainer;
 
 import java.sql.Connection;
 import java.sql.DriverManager;
@@ -14,16 +10,13 @@ import java.sql.Statement;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
-/** V12 over V11 data (Testcontainers; skipped without Docker, runs in CI): seq backfill, job counter, unique index, legacy-insert trigger. */
-@EnabledIf(value = "com.datalabel.service.JudgmentSeqMigrationIT#dockerAvailable", disabledReason = "needs Docker")
+/** V12 over V11 data (SPRING_DATASOURCE_URL or Testcontainers, fresh schema): seq backfill, job counter, unique index, legacy-insert trigger. */
 class JudgmentSeqMigrationIT {
-    static boolean dockerAvailable() { return DockerClientFactory.instance().isDockerAvailable(); }
-
     @Test void backfillsSeqPerJobInIdOrderAndSetsTheCounter() throws Exception {
-        try (PostgreSQLContainer<?> pg = new PostgreSQLContainer<>("postgres:16-alpine")) {
-            pg.start();
-            Flyway.configure().dataSource(pg.getJdbcUrl(), pg.getUsername(), pg.getPassword()).target("11").load().migrate();
-            try (Connection c = DriverManager.getConnection(pg.getJdbcUrl(), pg.getUsername(), pg.getPassword());
+        {
+            var pg = PostgresTestSupport.newSchema();
+            pg.flyway().target("11").load().migrate();
+            try (Connection c = DriverManager.getConnection(pg.jdbcUrl(), pg.username(), pg.password());
                  Statement s = c.createStatement()) {
                 for (long id : new long[]{1, 2, 3}) s.execute("INSERT INTO job (id, name, template_type, template_config, gold_cadence, tasks_per_page,"
                         + " end_of_work_message, min_judgments, max_judgments, trust_floor, promote_agreement_min, auto_promote_to_gold, status)"
@@ -36,8 +29,8 @@ class JudgmentSeqMigrationIT {
                 // interleaved ids across jobs: 100(j1) 101(j2) 102(j1) 103(j1)
                 s.execute("INSERT INTO judgment (id, unit_id, user_id, answer) VALUES (100,10,1,'{}'),(101,20,1,'{}'),(102,10,2,'{}'),(103,11,1,'{}')");
             }
-            Flyway.configure().dataSource(pg.getJdbcUrl(), pg.getUsername(), pg.getPassword()).load().migrate();
-            try (Connection c = DriverManager.getConnection(pg.getJdbcUrl(), pg.getUsername(), pg.getPassword());
+            pg.flyway().load().migrate();
+            try (Connection c = DriverManager.getConnection(pg.jdbcUrl(), pg.username(), pg.password());
                  Statement s = c.createStatement()) {
                 var rs = s.executeQuery("SELECT id, job_id, seq FROM judgment ORDER BY id");
                 long[][] want = {{100, 1, 1}, {101, 2, 1}, {102, 1, 2}, {103, 1, 3}};

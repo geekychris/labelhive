@@ -33,3 +33,7 @@ frontend/*.tsbuildinfo
 
 # Local secrets for docker-compose / the debug profile (copy .env.example)
 .env
+
+# Build caches written by the pipeline verify
+/.mvn-repo/
+/.npm-cache/

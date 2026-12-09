@@ -12,7 +12,6 @@ import static org.assertj.core.api.Assertions.assertThat;
  * delete, then A submits (which needs the job row). Without the fix B holds the job row and waits for the unit: deadlock.
  * With it B waits on the unit first, A commits, then B deletes.
  */
-@org.junit.jupiter.api.condition.EnabledIf(value = "com.datalabel.service.Survey14ITBase#dockerAvailable", disabledReason = "needs Docker")
 class JobDeleteDuringSubmitIT extends Survey14ITBase {
     @Test void deleteDuringAnInFlightSubmitFinishesWithoutADeadlock() throws Exception {
         Job job = lightJob("a");

@@ -7,15 +7,12 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.condition.EnabledIf;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
-import org.testcontainers.DockerClientFactory;
-import org.testcontainers.containers.PostgreSQLContainer;
 
 import java.util.*;
 import java.util.concurrent.*;
@@ -25,32 +22,20 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 /**
- * A light FACE_IDENTIFY job (1 judgment, no gold, cadence 0) against a real Postgres (Testcontainers; skipped
- * without Docker, runs in CI): no gold needed, one answer completes an item, the {@code since} feed pages every
+ * A light FACE_IDENTIFY job (1 judgment, no gold, cadence 0) against a real Postgres (SPRING_DATASOURCE_URL or
+ * Testcontainers): no gold needed, one answer completes an item, the {@code since} feed pages every
  * judgment exactly once under concurrent answers, and archive-by-external-id stops serving items.
  */
 @SpringBootTest
-@EnabledIf(value = "com.datalabel.service.LightJobIT#dockerAvailable", disabledReason = "needs Docker")
 class LightJobIT {
-    static boolean dockerAvailable() { return DockerClientFactory.instance().isDockerAvailable(); }
-
-    private static final PostgreSQLContainer<?> PG;
-    static {
-        if (DockerClientFactory.instance().isDockerAvailable()) {
-            PG = new PostgreSQLContainer<>("postgres:16-alpine").withDatabaseName("datalabel").withUsername("datalabel")
-                    .withPassword(UUID.randomUUID().toString());
-            PG.start();
-        } else PG = null;
-    }
+    private static final PostgresTestSupport.DbHandle DB = PostgresTestSupport.newSchema();
 
     @DynamicPropertySource
     static void props(DynamicPropertyRegistry r) {
         r.add("datalabel.oidc.issuer", () -> "https://auth.example.test");
         r.add("datalabel.oidc.client-secret", () -> "test-only-not-a-secret");
         r.add("datalabel.oidc.client-id", () -> "labelhive-test");
-        r.add("spring.datasource.url", PG::getJdbcUrl);
-        r.add("spring.datasource.username", PG::getUsername);
-        r.add("spring.datasource.password", PG::getPassword);
+        DB.springProps(r);
     }
 
     @Autowired ObjectMapper mapper;
