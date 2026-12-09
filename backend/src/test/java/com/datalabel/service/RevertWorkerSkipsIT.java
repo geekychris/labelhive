@@ -5,7 +5,6 @@ import org.junit.jupiter.api.Test;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-@org.junit.jupiter.api.condition.EnabledIf(value = "com.datalabel.service.Survey14ITBase#dockerAvailable", disabledReason = "needs Docker")
 class RevertWorkerSkipsIT extends Survey14ITBase {
     @Test void revertWorkerDeletesTheirSkipsForThatJobOnly() {
         Job job = lightJob("a", "b"), other = lightJob("x");

@@ -7,7 +7,6 @@ import java.util.Map;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-@org.junit.jupiter.api.condition.EnabledIf(value = "com.datalabel.service.Survey14ITBase#dockerAvailable", disabledReason = "needs Docker")
 class AllSkippedProgressIT extends Survey14ITBase {
     @SuppressWarnings("unchecked")
     long count(Long jobId) { return ((Number) ((Map<String, Object>) results.results(jobId, null, null).get("progress")).get("skippedNoJudgment")).longValue(); }

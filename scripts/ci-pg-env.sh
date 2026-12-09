@@ -10,11 +10,13 @@ _ci_pg_mask() { sed -E 's#(://)[^/@ ]*@#\1***@#g; s#((PASSWORD|PASS|SECRET|TOKEN
 if ! _ci_pg_have && command -v pg-dev-up >/dev/null 2>&1; then
   _pg_out="$(pg-dev-up 2>&1)" || { printf '%s\n' "$_pg_out" | _ci_pg_mask >&2; echo "ci-pg-env: pg-dev-up failed" >&2; return 1 2>/dev/null || exit 1; }
   eval "$(printf '%s\n' "$_pg_out" | grep -E '^(export )?SPRING_DATASOURCE_(URL|USERNAME|PASSWORD)=' || true)"
+  # Some pg-dev-up builds only print "postgres up: postgresql://user@host:port/db" (trust auth): use that URL below.
+  _pg_url="$(printf '%s\n' "$_pg_out" | sed -nE 's#^postgres up: (postgres(ql)?://[^ ]+).*#\1#p' | head -1)"
   unset _pg_out
 fi
 
 if ! _ci_pg_have; then
-  _url="${TEST_DATABASE_URL:-${DATABASE_URL_TEST:-${CLOUDWS_TEST_DATABASE_URL:-}}}"
+  _url="${TEST_DATABASE_URL:-${DATABASE_URL_TEST:-${CLOUDWS_TEST_DATABASE_URL:-${_pg_url:-}}}}"
   if [[ "$_url" =~ ^postgres(ql)?://([^:@/]*)(:([^@]*))?@([^:/?]+)(:([0-9]+))?/([^?]+)(\?(.*))?$ ]]; then
     SPRING_DATASOURCE_USERNAME="${BASH_REMATCH[2]}"
     SPRING_DATASOURCE_PASSWORD="${BASH_REMATCH[4]}"
@@ -22,7 +24,7 @@ if ! _ci_pg_have; then
     [ -n "${BASH_REMATCH[10]}" ] && SPRING_DATASOURCE_URL="$SPRING_DATASOURCE_URL?${BASH_REMATCH[10]}"
     echo "ci-pg-env: SPRING_DATASOURCE_* derived from the pack's test database URL (${SPRING_DATASOURCE_URL})" >&2
   fi
-  unset _url
+  unset _url _pg_url
 fi
 
 if ! _ci_pg_have && ! command -v docker >/dev/null 2>&1; then

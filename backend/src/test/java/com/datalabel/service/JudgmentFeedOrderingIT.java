@@ -7,15 +7,12 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.condition.EnabledIf;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.transaction.support.TransactionTemplate;
-import org.testcontainers.DockerClientFactory;
-import org.testcontainers.containers.PostgreSQLContainer;
 
 import java.util.List;
 import java.util.Map;
@@ -25,33 +22,21 @@ import java.util.concurrent.*;
 import static org.assertj.core.api.Assertions.assertThat;
 
 /**
- * Deterministic version of the ordering guarantee (Testcontainers; skipped without Docker, runs in CI).
+ * Deterministic version of the ordering guarantee (SPRING_DATASOURCE_URL or Testcontainers).
  * Transaction A takes the job's seq and inserts, then holds its transaction open. Submit B (another thread, another
  * unit, same job) must block on the job row lock, the feed must show neither, and after A commits the feed must show
  * A then B with consecutive seq. A reader that had seen B first could otherwise move its cursor past A for good.
  */
 @SpringBootTest
-@EnabledIf(value = "com.datalabel.service.JudgmentFeedOrderingIT#dockerAvailable", disabledReason = "needs Docker")
 class JudgmentFeedOrderingIT {
-    static boolean dockerAvailable() { return DockerClientFactory.instance().isDockerAvailable(); }
-
-    private static final PostgreSQLContainer<?> PG;
-    static {
-        if (DockerClientFactory.instance().isDockerAvailable()) {
-            PG = new PostgreSQLContainer<>("postgres:16-alpine").withDatabaseName("datalabel").withUsername("datalabel")
-                    .withPassword(UUID.randomUUID().toString());
-            PG.start();
-        } else PG = null;
-    }
+    private static final PostgresTestSupport.DbHandle DB = PostgresTestSupport.newSchema();
 
     @DynamicPropertySource
     static void props(DynamicPropertyRegistry r) {
         r.add("datalabel.oidc.issuer", () -> "https://auth.example.test");
         r.add("datalabel.oidc.client-secret", () -> "test-only-not-a-secret");
         r.add("datalabel.oidc.client-id", () -> "labelhive-test");
-        r.add("spring.datasource.url", PG::getJdbcUrl);
-        r.add("spring.datasource.username", PG::getUsername);
-        r.add("spring.datasource.password", PG::getPassword);
+        DB.springProps(r);
     }
 
     @Autowired ObjectMapper mapper;
