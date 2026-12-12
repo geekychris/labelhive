@@ -20,7 +20,9 @@ import java.util.function.BooleanSupplier;
  *   <li>{@code SPRING_DATASOURCE_URL} set: use that server (user/password from
  *       {@code SPRING_DATASOURCE_USERNAME}/{@code SPRING_DATASOURCE_PASSWORD}); no container is started.</li>
  *   <li>Otherwise, if Docker is reachable: one shared {@code postgres:16-alpine} Testcontainer per JVM.</li>
- *   <li>Otherwise: fail with a clear message. Never skip silently.</li>
+ *   <li>{@code TEST_DATABASE_URL} (or {@code DATABASE_URL_TEST}/{@code CLOUDWS_TEST_DATABASE_URL}, the postgres-server
+ *       pack's {@code postgres://user:pass@host:port/db} URL) is tried before Docker.</li>
+ *   <li>Otherwise: fail with a clear message in CI; outside CI skip with that message.</li>
  * </ol>
  */
 final class PostgresTestSupport {
@@ -62,7 +64,16 @@ final class PostgresTestSupport {
     }
 
     static DbHandle newSchema() {
-        Target t = resolve(System.getenv(), PostgresTestSupport::dockerAvailable);
+        Target t;
+        try {
+            t = resolve(System.getenv(), PostgresTestSupport::dockerAvailable);
+        } catch (IllegalStateException e) {
+            // Outside CI with no database at all: skip with the message. In CI stay red.
+            if (!"true".equalsIgnoreCase(System.getenv("CI")) && NO_DB_MESSAGE.equals(e.getMessage())) {
+                org.junit.jupiter.api.Assumptions.abort("SKIPPED: " + NO_DB_MESSAGE);
+            }
+            throw e;
+        }
         if (t.mode() == Mode.TESTCONTAINERS) {
             PostgreSQLContainer<?> pg = Holder.PG;
             t = new Target(Mode.TESTCONTAINERS, pg.getJdbcUrl(), pg.getUsername(), pg.getPassword());
@@ -100,8 +111,25 @@ final class PostgresTestSupport {
             String pw = env.get("SPRING_DATASOURCE_PASSWORD");
             return new Target(Mode.EXTERNAL, url, user, pw == null ? "" : pw);
         }
+        for (String key : new String[] {"TEST_DATABASE_URL", "DATABASE_URL_TEST", "CLOUDWS_TEST_DATABASE_URL"}) {
+            Target packed = fromPackUrl(env.get(key));
+            if (packed != null) return packed;
+        }
         if (docker.getAsBoolean()) return new Target(Mode.TESTCONTAINERS, null, null, null);
         throw new IllegalStateException(NO_DB_MESSAGE);
+    }
+
+    private static final java.util.regex.Pattern PACK_URL = java.util.regex.Pattern.compile(
+            "^postgres(?:ql)?://([^:@/]*)(?::([^@]*))?@([^:/?]+)(?::(\\d+))?/([^?]+)(?:\\?(.*))?$");
+
+    /** Maps the postgres-server pack's postgres://user:pass@host:port/db?query URL to a JDBC target, or null if unset/unparsable. */
+    private static Target fromPackUrl(String raw) {
+        if (raw == null || raw.isBlank()) return null;
+        var m = PACK_URL.matcher(raw.trim());
+        if (!m.matches()) return null;
+        String url = "jdbc:postgresql://" + m.group(3) + ":" + (m.group(4) == null ? "5432" : m.group(4)) + "/" + m.group(5)
+                + (m.group(6) == null ? "" : "?" + m.group(6));
+        return new Target(Mode.EXTERNAL, url, m.group(1), m.group(2) == null ? "" : m.group(2));
     }
 
     static String withSchema(String url, String schema) {
