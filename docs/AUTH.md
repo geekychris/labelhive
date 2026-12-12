@@ -139,7 +139,7 @@ frontend nginx strips it.
 
 ### API tokens for service callers
 
-Two kinds of `Authorization: Bearer lh_…` token exist. Only the SHA-256 of a token is stored; the plaintext is shown once.
+Two kinds of `Authorization: Bearer <your-api-key>` token exist. Only the SHA-256 of a token is stored; the plaintext is shown once.
 
 | Scope | Issued by | May |
 |---|---|---|
@@ -150,7 +150,7 @@ A `SERVICE` token gets **403** on every other route (tasks, `/api/tokens`, users
 jobs created by someone else or by an admin. A revoked or unknown token gets **401**. Revoke with `DELETE /api/tokens/{id}`.
 `/api/tokens` is reachable with an admin session only, never with a bearer token.
 
-CSRF is not required when the request carries a bearer token (`Authorization: Bearer lh_…`): there is no cookie to ride on. Cookie-session
+CSRF is not required when the request carries a bearer token (`Authorization: Bearer <your-api-key>`): there is no cookie to ride on. Cookie-session
 requests still need the CSRF token.
 
 This is how the survey app (questionare_server) talks to LabelHive: an admin issues one `SERVICE` token and gives it to the survey app
@@ -187,14 +187,48 @@ instead of `userId`, `username` and `promotedByUserId`. With the flag, and for a
 before. `SERVICE` tokens are still denied `/export`. `GET /reports/worker/{userId}/gold-mistakes` is keyed by the real user id,
 so it returns 403 unless the caller may read identities (admin session or a token with the flag).
 
-### MCP and the Python SDK against a deployed instance
+### Account API tokens (read-only or read-write, acting as a user)
 
-Pending. Both need a browser sign-in session today (MCP additionally the
-admin role), which non-browser clients can't obtain: the login service
-issues no tokens to scripts (no client-credentials or device flow), and the
-site proxy in front (`exposure: login`) wants its own sign-in too. Use them
-against a local `debug` instance. A bearer-token (resource server) path is
-the follow-up once the provider can mint tokens for scripts.
+For the Python SDK, the MCP server, Data Steward and other services that need to act as a user on a deployed (OIDC) or
+standalone (local accounts) instance. They are accepted on `/api/**` (including `/api/jobs/{id}/export` and
+`/api/jobs/{id}/reports/*`) with `Authorization: Bearer <your-api-key>`. Only the SHA-256 is stored; the plaintext is shown once.
+
+| Scope | Issued by | Allowed |
+|---|---|---|
+| `READ_ONLY` | an admin session: `POST /api/account-tokens` `{"name":"steward","scope":"READ_ONLY"}` | `GET`/`HEAD` on `/api/**` that the owner's role allows (jobs, units, results, `/export`, `/reports/*`). **Never** the task feed (`/api/jobs/{id}/tasks/**`): fetching a task records an assignment, so it is not read-only. Every write is **403**. |
+| `READ_WRITE` | same, `"scope":"READ_WRITE"` | every method on `/api/**` that the owner's role allows, and `/sse` and `/mcp/**` when the owner is an admin |
+
+* **Owner and role.** The request is authenticated as the token's owner, with the owner's **current** role read on every request
+  (an admin demoted to a labeler loses admin routes at once; a deleted owner makes the token **401**). `ownerUserId` is optional and
+  defaults to the issuing admin; set it to a dedicated service account so the token does not run as a person.
+* **Expiry.** `expiresInDays` is 1..365 and defaults to **90**. An expired, revoked, unknown or malformed token is **401**.
+* **Session-only routes.** No bearer token (of any kind) can reach token management (`/api/tokens`, `/api/account-tokens`,
+  `/api/jobs/{id}/tokens`) or `/api/admin/**`: **403**. A leaked token cannot mint more access or users.
+* **Worker identity.** As for the other tokens, `/export`, `/reports/*` and the units carry the per-job pseudonym unless the token was
+  issued with `"includeWorkerIdentity": true` (and `gold-mistakes` is then allowed).
+* **No session, no CSRF.** A bearer request never creates a session and does not need the CSRF token.
+* **Manage.** `GET /api/account-tokens` lists tokens (never the token or hash). `DELETE /api/account-tokens/{id}` revokes (idempotent,
+  204; the first revocation time and actor are kept). Both are admin-session only. Stored in `api_token` (V15): `owner_user_id`,
+  `created_by_user_id`, `revoked_by_user_id`, `expires_at`. Rolling the code back needs account-token rows deleted first, because the old
+  CHECK constraint rejects them.
+* **Audit.** Logger `com.datalabel.audit`, one `key=value` line each for token created and revoked (token id, scope, owner, actor), a
+  refused token (`reason=invalid|revoked|expired|owner_missing`, token id when known) and a 403 (token id, scope, method, cleaned path).
+  Never the token or its hash. The `debug` profile ignores `Authorization` completely (identity still comes from `X-User-Id`).
+
+Use it:
+
+```bash
+curl -H "Authorization: Bearer $LABELHIVE_API_KEY" https://labelhive.example/api/jobs
+```
+
+* **Python SDK:** `LabelHive("https://labelhive.example", token=os.environ["LABELHIVE_API_KEY"])`, or set `LABELHIVE_API_KEY` (legacy alias `LABELHIVE_TOKEN`; an explicit `token=` wins).
+* **MCP:** the in-process server (`/sse`, `/mcp`) accepts a `READ_WRITE` token whose owner is an admin; send the same header from the
+  MCP client's HTTP headers setting. A `READ_ONLY` token is refused (tool calls write).
+* **Data Steward** (`LABELHIVE_*` connector, GET-only Bearer over https): create a `READ_ONLY` token and give it as its token.
+
+**Rolling back.** Migration `V15` only adds nullable columns and widens a CHECK constraint, so the previous build still starts and
+keeps serving `JOB_READ` and `SERVICE` tokens. It does not know the `READ_ONLY`/`READ_WRITE` scopes and answers `500` to an account
+token. Before rolling the code back, delete those rows (`DELETE FROM api_token WHERE scope IN ('READ_ONLY','READ_WRITE');`).
 
 ## Local development: the `debug` profile
 
@@ -216,3 +250,5 @@ that limits it if it is exposed. Demo rows seeded with a BCrypt password can
 sign in whenever local sign-in is on, so keep `datalabel.demo.seed-on-startup`
 false in a deployment (the `deployed` profile already does). Prefer
 `LOCAL_ADMIN_PASSWORD(_FILE)` over the generated, logged password.
+
+Bearer requests whose path contains `%`, `;`, a backslash or `//` are refused with 403, so an encoded path such as `/api/%74okens` cannot reach token management. The token controllers also reject bearer callers themselves.

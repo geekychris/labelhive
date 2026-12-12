@@ -45,8 +45,8 @@ public class JobController {
     @PostMapping
     public Job create(@RequestBody Job job, HttpServletRequest req) {
         var auth = org.springframework.security.core.context.SecurityContextHolder.getContext().getAuthentication();
-        if (auth instanceof com.datalabel.security.ApiTokenAuthentication t) {
-            // A service token creates the job and is the only token allowed to drive it afterwards.
+        if (auth instanceof com.datalabel.security.ApiTokenAuthentication t && !t.isAccount()) {
+            // An account token falls through to the owner below. A service token creates the job and is the only token allowed to drive it afterwards.
             job.setCreatedBy(null);
             job.setCreatedByTokenId(t.tokenId());
         } else {

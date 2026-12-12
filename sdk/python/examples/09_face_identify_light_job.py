@@ -3,7 +3,7 @@ polls the answers incrementally, and archives items it resolved elsewhere.
 
 Light = one answer per item, no gold, no trust floor, no auto-promotion.
 
-    LABELHIVE_URL=https://labelhive.example LABELHIVE_TOKEN=lh_... python examples/09_face_identify_light_job.py
+    LABELHIVE_URL=https://labelhive.example LABELHIVE_API_KEY=<your-api-key> python examples/09_face_identify_light_job.py
 
 The token is a SERVICE token (created by an admin under /api/tokens). Image URLs are loaded by the *worker's
 browser*, so give short-lived signed URLs that are valid for as long as workers may take.
@@ -16,7 +16,7 @@ from labelhive import LabelHive
 
 def main() -> None:
     url = os.environ.get("LABELHIVE_URL", "http://localhost:8080")
-    with LabelHive(url, token=os.environ["LABELHIVE_TOKEN"]) as hive:
+    with LabelHive(url, token=os.environ.get("LABELHIVE_API_KEY") or os.environ["LABELHIVE_TOKEN"]) as hive:
         job = hive.create_job(
             name="AmiWest: who is this?",
             description="Pick who is in the photos. If the faces are different people or it isn't a face, say so.",

@@ -57,4 +57,20 @@ class CurrentUserTest {
         assertThat(new CurrentUser(users, false).resolve(new MockHttpServletRequest())).isNull();
         verifyNoInteractions(users);
     }
+
+    @Test void accountTokenResolvesToOwner() {
+        AppUserRepository users = mock(AppUserRepository.class);
+        AppUser owner = AppUser.builder().id(5L).username("owner").role(Role.ADMIN).build();
+        when(users.findById(5L)).thenReturn(Optional.of(owner));
+        var token = com.datalabel.domain.ApiToken.builder().id(1L).scope(com.datalabel.domain.ApiTokenScope.READ_ONLY).ownerUserId(5L).build();
+        SecurityContextHolder.getContext().setAuthentication(new ApiTokenAuthentication(token, Role.ADMIN));
+        assertThat(new CurrentUser(users, false).resolve(new MockHttpServletRequest())).isSameAs(owner);
+
+        var svc = com.datalabel.domain.ApiToken.builder().id(2L).scope(com.datalabel.domain.ApiTokenScope.SERVICE).build();
+        SecurityContextHolder.getContext().setAuthentication(new ApiTokenAuthentication(svc));
+        assertThat(new CurrentUser(users, false).resolve(new MockHttpServletRequest())).isNull();
+        var jr = com.datalabel.domain.ApiToken.builder().id(3L).scope(com.datalabel.domain.ApiTokenScope.JOB_READ).jobId(7L).build();
+        SecurityContextHolder.getContext().setAuthentication(new ApiTokenAuthentication(jr));
+        assertThat(new CurrentUser(users, false).resolve(new MockHttpServletRequest())).isNull();
+    }
 }
