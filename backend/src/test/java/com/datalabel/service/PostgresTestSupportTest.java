@@ -43,4 +43,14 @@ class PostgresTestSupportTest {
                 .isInstanceOf(IllegalStateException.class)
                 .hasMessageContaining("SPRING_DATASOURCE_URL").hasMessageContaining("Testcontainers");
     }
+
+    /** SURVEY-17: the postgres-server pack exports TEST_DATABASE_URL; the ITs must use it instead of needing Docker. */
+    @Test void packTestDatabaseUrlIsUsedWithoutDocker() {
+        var t = PostgresTestSupport.resolve(Map.of("TEST_DATABASE_URL", "postgres://u:p@h:5433/d?sslmode=disable"),
+                () -> { throw new AssertionError("docker must not be probed"); });
+        assertThat(t.mode()).isEqualTo(PostgresTestSupport.Mode.EXTERNAL);
+        assertThat(t.url()).startsWith("jdbc:postgresql://h:5433/d");
+        assertThat(t.username()).isEqualTo("u");
+        assertThat(t.password()).isEqualTo("p");
+    }
 }
