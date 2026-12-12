@@ -250,3 +250,5 @@ that limits it if it is exposed. Demo rows seeded with a BCrypt password can
 sign in whenever local sign-in is on, so keep `datalabel.demo.seed-on-startup`
 false in a deployment (the `deployed` profile already does). Prefer
 `LOCAL_ADMIN_PASSWORD(_FILE)` over the generated, logged password.
+
+Bearer requests whose path contains `%`, `;`, a backslash or `//` are refused with 403, so an encoded path such as `/api/%74okens` cannot reach token management. The token controllers also reject bearer callers themselves.

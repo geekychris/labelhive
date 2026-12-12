@@ -29,7 +29,8 @@ import java.util.regex.Pattern;
  *       (fetching a task records an assignment). {@code READ_WRITE} may also reach {@code /sse} and {@code /mcp}.</li>
  * </ul>
  * For every kind, token management ({@code /api/tokens}, {@code /api/account-tokens}, {@code /api/jobs/{id}/tokens}) and
- * {@code /api/admin} stay session-only, so a leaked token cannot mint more access. Anything else is 403.
+ * {@code /api/admin} stay session-only, so a leaked token cannot mint more access. A bearer request whose path has a
+ * {@code %}, {@code ;}, backslash or {@code //} is 403 (MVC decodes the path, this filter matches it raw). Anything else is 403.
  * An expired, revoked, unknown or ownerless token is 401. Refusals are logged on {@link AuditLog}, never the token.
  */
 public class ApiTokenFilter extends OncePerRequestFilter {
@@ -101,6 +102,9 @@ public class ApiTokenFilter extends OncePerRequestFilter {
     private boolean allowed(ApiToken t, HttpServletRequest req) {
         String path = req.getRequestURI().substring(req.getContextPath().length());
         String method = req.getMethod();
+        // Matching is on the raw URI, but Spring MVC decodes it: /api/%74okens is /api/tokens. Refuse any encoded,
+        // parameterised, backslash or empty-segment path for a bearer caller instead of trying to decode it here.
+        if (path.indexOf('%') >= 0 || path.indexOf(';') >= 0 || path.indexOf('\\') >= 0 || path.contains("//")) return false;
         if (tokenManagement(path)) return false;
         if (t.isAccount()) return accountAllowed(t.getScope(), method, path);
         if (t.getScope() == ApiTokenScope.SERVICE) return serviceAllowed(t, method, path);

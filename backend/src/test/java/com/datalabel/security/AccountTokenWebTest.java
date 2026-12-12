@@ -181,6 +181,19 @@ class AccountTokenWebTest {
                 .contentType(MediaType.APPLICATION_JSON).content(json)).andExpect(status().isOk());
     }
 
+    @Test void encodedPathsCannotSidestepTheDenylist() throws Exception {
+        for (String t : new String[]{RW, RO}) {
+            mvc.perform(with(get(java.net.URI.create("/api/%74okens")), t)).andExpect(status().isForbidden());
+            mvc.perform(with(get(java.net.URI.create("/api/%61ccount-tokens")), t)).andExpect(status().isForbidden());
+            mvc.perform(with(get(java.net.URI.create("/api/%61dmin/local-users")), t)).andExpect(status().isForbidden());
+            mvc.perform(with(get(java.net.URI.create("/api/jobs/7/%74asks/next")), t)).andExpect(status().isForbidden());
+            mvc.perform(with(get(java.net.URI.create("/api/jobs/7/%74okens")), t)).andExpect(status().isForbidden());
+        }
+        mvc.perform(with(post(java.net.URI.create("/api/%74okens")), RW).contentType(MediaType.APPLICATION_JSON).content("{\"name\":\"n\"}"))
+                .andExpect(status().isForbidden());
+        verify(repo, never()).save(any());
+    }
+
     @Test void workerIdentityIsPseudonymisedForTokens() throws Exception {
         mvc.perform(with(get("/api/jobs/7/export"), RW)).andExpect(status().isOk());
         verify(exporter).exportJob(7L, false);
