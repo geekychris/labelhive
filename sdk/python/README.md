@@ -65,10 +65,15 @@ In **debug profile** the server resolves identity from an `X-User-Id` header
 (value can be a numeric id or a username). The SDK adds it for you when you
 pass `user=`.
 
-Against a **deployed** instance (OpenID Connect sign-in through the site's
-login service) the SDK is not usable yet: the API needs a browser sign-in
-session, which scripts can't obtain (see `docs/AUTH.md`). Use it against a
-local `debug` instance.
+Against a **deployed** (OIDC) or **standalone** instance, pass an account API
+token: `LabelHive(url, token="lh_...")`, or set `LABELHIVE_TOKEN` (an explicit
+`token=` wins). An admin issues it with `POST /api/account-tokens` (scope
+`READ_ONLY` or `READ_WRITE`); a read-only token gets 403 on writes, and a
+401/403 raises `LabelHiveError`. See `docs/AUTH.md`.
+
+For the MCP server, send the same token as a header from your MCP client, e.g.
+`{"url": "https://labelhive.example/mcp", "headers": {"Authorization": "Bearer ${LABELHIVE_TOKEN}"}}`
+(a `READ_WRITE` token owned by an admin).
 
 ## Type and payload schemas — your dataset contract
 

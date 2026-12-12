@@ -40,7 +40,23 @@ public class ApiToken {
     @Column(name = "revoked_at")
     private Instant revokedAt;
 
+    /** The user an account token ({@code READ_ONLY}, {@code READ_WRITE}) acts as; null for the other kinds. */
+    @Column(name = "owner_user_id")
+    private Long ownerUserId;
+
+    @Column(name = "created_by_user_id")
+    private Long createdByUserId;
+
+    @Column(name = "revoked_by_user_id")
+    private Long revokedByUserId;
+
+    /** After this instant the token is refused (401); null never expires. */
+    @Column(name = "expires_at")
+    private Instant expiresAt;
+
     public boolean isService() { return scope == ApiTokenScope.SERVICE; }
+
+    public boolean isAccount() { return scope != null && scope.isAccount(); }
 
     public boolean isRevoked() { return revokedAt != null; }
 }

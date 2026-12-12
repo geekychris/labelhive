@@ -443,10 +443,17 @@ Wire an MCP-aware agent (Claude Desktop, Claude Code, etc.) at
 server starter docs). Use this when you want an LLM to *be* a labeler —
 or to audit / report against the platform.
 
+### API tokens (deployed and standalone instances)
+
+An admin can issue a bearer token that acts as a user on `/api/**` without a browser session:
+`POST /api/account-tokens {"name": "steward", "scope": "READ_ONLY"}` (admin session). The token (`lh_…`) is shown once and stored
+hashed; it expires after 90 days by default and can be revoked with `DELETE /api/account-tokens/{id}`. A `READ_ONLY` token can GET
+jobs, `/export` and `/reports/*` but gets 403 on writes; a `READ_WRITE` token can write as its owner. Send
+`Authorization: Bearer lh_…`, or pass `token=` / set `LABELHIVE_TOKEN` in the Python SDK. An admin-owned `READ_WRITE` token also works
+for the MCP endpoints (`/sse`, `/mcp`). Details in [docs/AUTH.md](docs/AUTH.md).
+
 ## Future work
 
-- Token auth for the Python SDK and MCP against a deployed (OIDC) instance;
-  today they need a browser session (docs/AUTH.md).
 - Bounding-box drawing UI (canvas-based).
 - Worker payouts / SLA tracking.
 - Krippendorff's α as an alternative agreement statistic.

@@ -39,7 +39,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 /** Standalone: no OIDC settings at all, local accounts sign in. */
 @WebMvcTest(controllers = {MeController.class, AuthController.class, LoginController.class, LocalUserController.class})
-@Import({OidcSecurityConfig.class, CurrentUser.class})
+@Import({OidcSecurityConfig.class, CurrentUser.class, ApiTokens.class})
 class LocalSecurityWebTest {
 
     static final String PASSWORD = "correct horse battery";
@@ -47,6 +47,7 @@ class LocalSecurityWebTest {
     @Autowired MockMvc mvc;
     @Autowired ApplicationContext ctx;
     @MockitoBean AppUserRepository users;
+    @MockitoBean com.datalabel.repository.ApiTokenRepository tokenRepo;
     private ListAppender<ILoggingEvent> lines;
 
     @BeforeEach void setup() {
@@ -191,5 +192,14 @@ class LocalSecurityWebTest {
             assertThat(status).isIn(400, 409);
         }
         verify(users, never()).save(any());
+    }
+
+    @Test void accountTokenAuthenticatesInStandaloneMode() throws Exception {
+        String plain = "lh_" + java.util.UUID.randomUUID();
+        when(users.findById(1L)).thenReturn(Optional.of(AppUser.builder().id(1L).username("admin").role(Role.ADMIN).build()));
+        when(tokenRepo.findByTokenHash(ApiTokens.hash(plain))).thenReturn(Optional.of(
+                com.datalabel.domain.ApiToken.builder().id(1L).scope(com.datalabel.domain.ApiTokenScope.READ_ONLY).ownerUserId(1L).build()));
+        mvc.perform(get("/api/me").header("Authorization", "Bearer " + plain))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.username").value("admin"));
     }
 }
