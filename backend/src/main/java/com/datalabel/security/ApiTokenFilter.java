@@ -35,11 +35,10 @@ import java.util.regex.Pattern;
 public class ApiTokenFilter extends OncePerRequestFilter {
     private static final Pattern JOB_PATH = Pattern.compile("^/api/jobs/(\\d+)(/.*)?$");
     private static final Pattern UNIT_PATH = Pattern.compile("^/units/\\d+$");
-
-    private final ApiTokens tokens;
     private static final Pattern JOB_TOKENS = Pattern.compile("^/api/jobs/[^/]+/tokens(/.*)?$");
     private static final Pattern JOB_TASKS = Pattern.compile("^/api/jobs/[^/]+/tasks(/.*)?$");
 
+    private final ApiTokens tokens;
     private final JobRepository jobs;
     private final AppUserRepository users;
 

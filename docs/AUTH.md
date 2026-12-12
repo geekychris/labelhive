@@ -226,6 +226,10 @@ curl -H "Authorization: Bearer $LABELHIVE_TOKEN" https://labelhive.example/api/j
   MCP client's HTTP headers setting. A `READ_ONLY` token is refused (tool calls write).
 * **Data Steward** (`LABELHIVE_*` connector, GET-only Bearer over https): create a `READ_ONLY` token and give it as its token.
 
+**Rolling back.** Migration `V15` only adds nullable columns and widens a CHECK constraint, so the previous build still starts and
+keeps serving `JOB_READ` and `SERVICE` tokens. It does not know the `READ_ONLY`/`READ_WRITE` scopes and answers `500` to an account
+token. Before rolling the code back, delete those rows (`DELETE FROM api_token WHERE scope IN ('READ_ONLY','READ_WRITE');`).
+
 ## Local development: the `debug` profile
 
 No sign-in. Identity comes from the `X-User-Id` header (numeric id or
