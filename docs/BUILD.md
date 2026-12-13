@@ -28,8 +28,10 @@ pip install -e .
 `mvn verify` runs the `*IT` classes (Failsafe) against a real Postgres, each with a fresh `it_*` schema:
 
 1. If `SPRING_DATASOURCE_URL` is set (plus `SPRING_DATASOURCE_USERNAME` / `SPRING_DATASOURCE_PASSWORD`, as exported by `pg-dev-up`, or derived by `scripts/ci-pg-env.sh` from the `postgres-server` pack / the URL `pg-dev-up` prints), that server is used and no container is started.
-2. Otherwise, if Docker is reachable, a shared `postgres:16-alpine` Testcontainer is started.
-3. With neither, the ITs **fail** with a message saying so; they never skip.
+2. Otherwise `TEST_DATABASE_URL` (or `DATABASE_URL_TEST` / `CLOUDWS_TEST_DATABASE_URL`), the `postgres-server` pack's `postgres://user:pass@host:port/db` URL.
+3. Otherwise, if Docker is reachable, a shared `postgres:16-alpine` Testcontainer is started.
+4. Otherwise an embedded Postgres 16 (zonky `embedded-postgres`, run as the current user in a temp directory, stopped when the test JVM exits). This is what Jenkins pr-check and agent workspaces use: they have neither a datasource nor Docker. `LABELHIVE_IT_EMBEDDED_PG=off` turns it off.
+5. With none of these (or the embedded server failing to start): in CI (`CI=true`, which `cloudstack.build.yaml` sets) the ITs **fail** with a message saying so; outside CI every `*IT` class is skipped with that message (`PostgresAvailableCondition`, before the class initialises).
 
 ## Container images
 
