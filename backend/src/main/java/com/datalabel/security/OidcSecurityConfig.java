@@ -126,7 +126,8 @@ public class OidcSecurityConfig {
                                                  ObjectProvider<LocalUserDetailsService> localUsersProvider,
                                                  PasswordEncoder encoder,
                                                  ObjectProvider<ApiTokens> apiTokens,
-                                                 ObjectProvider<com.datalabel.repository.JobRepository> jobRepo) throws Exception {
+                                                 ObjectProvider<com.datalabel.repository.JobRepository> jobRepo,
+                                                 ObjectProvider<AppUserRepository> userRepo) throws Exception {
         RequestMatcher mcp = new OrRequestMatcher(
                 new AntPathRequestMatcher("/sse"), new AntPathRequestMatcher("/sse/**"),
                 new AntPathRequestMatcher("/mcp"), new AntPathRequestMatcher("/mcp/**"));
@@ -169,7 +170,7 @@ public class OidcSecurityConfig {
         // Bearer API tokens for service callers (read-only, one job each); see ApiTokenFilter.
         ApiTokens tokens = apiTokens.getIfAvailable();
         if (tokens != null) {
-            http.addFilterBefore(new ApiTokenFilter(tokens, jobRepo.getIfAvailable()),
+            http.addFilterBefore(new ApiTokenFilter(tokens, jobRepo.getIfAvailable(), userRepo.getIfAvailable()),
                     org.springframework.security.web.authentication.AnonymousAuthenticationFilter.class);
         }
 

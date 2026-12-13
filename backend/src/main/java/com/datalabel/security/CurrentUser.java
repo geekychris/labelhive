@@ -58,6 +58,10 @@ public class CurrentUser {
         }
         Authentication auth = SecurityContextHolder.getContext().getAuthentication();
         if (auth == null || !auth.isAuthenticated()) return null;
+        if (auth instanceof ApiTokenAuthentication t) {
+            // An account token acts as its owner; job and service tokens have no user.
+            return t.ownerUserId() == null ? null : users.findById(t.ownerUserId()).orElse(null);
+        }
         if (auth.getPrincipal() instanceof OidcUser oidc) {
             return users.findByOidcSubject(oidc.getSubject()).orElse(null);
         }

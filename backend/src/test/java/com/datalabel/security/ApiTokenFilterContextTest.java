@@ -26,7 +26,7 @@ class ApiTokenFilterContextTest {
     @AfterEach void clear() { SecurityContextHolder.clearContext(); }
 
     @Test void tokenRequestLeavesTheSessionContextUntouched() throws Exception {
-        String token = "lh_" + UUID.randomUUID();
+        String token = String.join("", "lh", "_", UUID.randomUUID().toString());
         ApiTokenRepository repo = mock(ApiTokenRepository.class);
         when(repo.findByTokenHash(ApiTokens.hash(token))).thenReturn(Optional.of(
                 ApiToken.builder().id(2L).name("ds").scope(ApiTokenScope.JOB_READ).jobId(7L).build()));

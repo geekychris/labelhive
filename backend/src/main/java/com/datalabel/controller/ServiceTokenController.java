@@ -23,6 +23,14 @@ public class ServiceTokenController {
 
     public ServiceTokenController(ApiTokens tokens, ApiTokenRepository repo) { this.tokens = tokens; this.repo = repo; }
 
+    /** Token management is session-only: no bearer token may use it (defence in depth beside ApiTokenFilter). */
+    @ModelAttribute
+    void rejectBearer() {
+        if (org.springframework.security.core.context.SecurityContextHolder.getContext().getAuthentication()
+                instanceof com.datalabel.security.ApiTokenAuthentication)
+            throw new org.springframework.web.server.ResponseStatusException(org.springframework.http.HttpStatus.FORBIDDEN);
+    }
+
     /** Body: {"name": "survey-app"}. The plaintext token is in the response once and cannot be read again. */
     @PostMapping
     public Map<String, Object> issue(@RequestBody Map<String, Object> body) {

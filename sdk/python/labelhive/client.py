@@ -10,8 +10,8 @@ Auth model
 LabelHive's debug profile resolves identity from an ``X-User-Id`` header (the
 value can be a numeric id or a username). Pass ``user="alice"`` and the
 client adds the header on every request. Deployed instances sign users in
-with OpenID Connect and ignore the header; SDK use against them is pending
-(see docs/AUTH.md).
+with OpenID Connect and ignore the header; use an API token there
+(the ``token`` argument or the ``LABELHIVE_API_KEY`` environment variable, see docs/AUTH.md).
 
 Quickstart
 ----------
@@ -23,6 +23,7 @@ Quickstart
 from __future__ import annotations
 
 import json
+import os
 from typing import Any, Iterable, Mapping, Optional
 from urllib.parse import urljoin
 
@@ -51,7 +52,8 @@ class LabelHive:
         Username (or numeric id) used in the ``X-User-Id`` header. Required for
         endpoints that resolve identity from the header (debug-auth profile).
     token:
-        Optional service/read-only API token (``lh_...``), sent as ``Authorization: Bearer``. This is how a
+        Optional API token (an ``lh_`` prefixed value: account read-only/read-write, service or job token), sent as
+        ``Authorization: Bearer``. Defaults to the ``LABELHIVE_API_KEY`` environment variable, then the legacy ``LABELHIVE_TOKEN``. This is how a script or
         service talks to a deployed instance (see docs/AUTH.md).
     session_cookie:
         Optional ``JSESSIONID`` cookie value (not enough for a deployed OIDC
@@ -74,6 +76,8 @@ class LabelHive:
         headers = {"Content-Type": "application/json"}
         if user is not None:
             headers["X-User-Id"] = str(user)
+        if token is None:
+            token = os.environ.get("LABELHIVE_API_KEY") or os.environ.get("LABELHIVE_TOKEN") or None
         if token is not None:
             headers["Authorization"] = f"Bearer {token}"
         cookies = {"JSESSIONID": session_cookie} if session_cookie else {}
@@ -84,10 +88,10 @@ class LabelHive:
     def _do(self, method: str, path: str, *, json_body: Any = None) -> Any:
         url = urljoin(self._base, path.lstrip("/"))
         resp = self._client.request(method, url, json=json_body)
-        if resp.status_code == 204 or not resp.content:
-            return None
         if resp.status_code >= 400:
             raise LabelHiveError(resp.status_code, resp.text)
+        if resp.status_code == 204 or not resp.content:
+            return None
         return resp.json()
 
     def close(self):
