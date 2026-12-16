@@ -9,12 +9,14 @@
 _ci_pg_have() { [ -n "${SPRING_DATASOURCE_URL:-}" ]; }
 _ci_pg_mask() { sed -E 's#(://)[^/@ ]*@#\1***@#g; s#((PASSWORD|PASS|SECRET|TOKEN)[A-Z_]*=)[^ ]*#\1***#g'; }
 
+_src=preset
 if ! _ci_pg_have && command -v pg-dev-up >/dev/null 2>&1; then
   _pg_out="$(pg-dev-up 2>&1)" || { printf '%s\n' "$_pg_out" | _ci_pg_mask >&2; echo "ci-pg-env: pg-dev-up failed" >&2; return 1 2>/dev/null || exit 1; }
   eval "$(printf '%s\n' "$_pg_out" | grep -E '^(export )?SPRING_DATASOURCE_(URL|USERNAME|PASSWORD)=' || true)"
   # Some pg-dev-up builds only print "postgres up: postgresql://user@host:port/db" (trust auth): use that URL below.
   _pg_url="$(printf '%s\n' "$_pg_out" | sed -nE 's#^postgres up: (postgres(ql)?://[^ ]+).*#\1#p' | head -1)"
   unset _pg_out
+  _src=pg-dev-up
 fi
 
 if ! _ci_pg_have; then
@@ -24,6 +26,7 @@ if ! _ci_pg_have; then
     SPRING_DATASOURCE_PASSWORD="${BASH_REMATCH[4]}"
     SPRING_DATASOURCE_URL="jdbc:postgresql://${BASH_REMATCH[5]}:${BASH_REMATCH[7]:-5432}/${BASH_REMATCH[8]}"
     [ -n "${BASH_REMATCH[10]}" ] && SPRING_DATASOURCE_URL="$SPRING_DATASOURCE_URL?${BASH_REMATCH[10]}"
+    _src=TEST_DATABASE_URL
     echo "ci-pg-env: SPRING_DATASOURCE_* derived from the pack's test database URL (${SPRING_DATASOURCE_URL})" >&2
   fi
   unset _url _pg_url
@@ -37,5 +40,8 @@ elif ! _ci_pg_have && ! command -v docker >/dev/null 2>&1; then
   unset -f _ci_pg_have _ci_pg_mask
   return 1 2>/dev/null || exit 1
 fi
+if _ci_pg_have; then echo "ci-pg-env: database source: ${_src} ($(printf '%s' "$SPRING_DATASOURCE_URL" | _ci_pg_mask))" >&2
+else echo "ci-pg-env: database source: embedded/testcontainers (no datasource configured)" >&2; fi
+unset _src
 unset -f _ci_pg_have _ci_pg_mask
 if [ -n "${SPRING_DATASOURCE_URL:-}" ]; then export SPRING_DATASOURCE_URL SPRING_DATASOURCE_USERNAME SPRING_DATASOURCE_PASSWORD; fi

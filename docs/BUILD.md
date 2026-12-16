@@ -3,7 +3,7 @@
 ## Prerequisites
 - Java 21
 - Maven 3.9+
-- Node 23 / npm 11
+- Node 20 / npm 10
 - Docker (for Postgres + image builds)
 
 ## Local build
@@ -47,3 +47,7 @@ mcp__devportal__kick_build(assetId="labelhive", commandName="build")
 mcp__devportal__list_builds(assetId="labelhive")
 mcp__devportal__get_build_log(buildId=<id>)
 ```
+
+### Platform Postgres pack and the skip guard (SURVEY-18)
+
+`cloudstack.build.yaml` requests the `postgres-server` capability, so agent workspaces and Jenkins provide a database (`pg-dev-up` / `TEST_DATABASE_URL`). `scripts/ci-pg-env.sh` logs which source it used (`ci-pg-env: database source: ...`, credentials masked). The `verify` command then runs `scripts/check-it-ran.sh`, which fails the build if `EndToEndIT` or `UniqueExternalIdIT` is missing from `backend/target/failsafe-reports`, ran 0 tests, or was skipped.
