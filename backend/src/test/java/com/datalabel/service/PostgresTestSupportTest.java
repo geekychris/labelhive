@@ -39,8 +39,36 @@ class PostgresTestSupportTest {
     }
 
     @Test void neitherAvailableFailsLoudly() {
-        assertThatThrownBy(() -> PostgresTestSupport.resolve(Map.of(), () -> false))
+        assertThatThrownBy(() -> PostgresTestSupport.resolve(Map.of(PostgresTestSupport.EMBEDDED_SWITCH, "off"), () -> false))
                 .isInstanceOf(IllegalStateException.class)
-                .hasMessageContaining("SPRING_DATASOURCE_URL").hasMessageContaining("Testcontainers");
+                .hasMessageContaining("SPRING_DATASOURCE_URL").hasMessageContaining("Testcontainers")
+                .hasMessageContaining(PostgresTestSupport.EMBEDDED_SWITCH);
+    }
+
+    /** SURVEY-17: Jenkins pr-check and agent workspaces have no datasource and no Docker: the ITs start an embedded Postgres. */
+    @Test void embeddedWhenNoDatasourceAndNoDocker() {
+        assertThat(PostgresTestSupport.resolve(Map.of(), () -> false).mode()).isEqualTo(PostgresTestSupport.Mode.EMBEDDED);
+        assertThat(PostgresTestSupport.resolve(Map.of(PostgresTestSupport.EMBEDDED_SWITCH, "on"), () -> false).mode())
+                .isEqualTo(PostgresTestSupport.Mode.EMBEDDED);
+        // Docker, when there, still wins over the embedded server.
+        assertThat(PostgresTestSupport.resolve(Map.of(), () -> true).mode()).isEqualTo(PostgresTestSupport.Mode.TESTCONTAINERS);
+    }
+
+    @Test void embeddedSwitchValues() {
+        assertThat(PostgresTestSupport.embeddedAllowed(null)).isTrue();
+        assertThat(PostgresTestSupport.embeddedAllowed("")).isTrue();
+        for (String off : new String[] {"off", "OFF", " false ", "0", "no"}) {
+            assertThat(PostgresTestSupport.embeddedAllowed(off)).as(off).isFalse();
+        }
+    }
+
+    /** SURVEY-17: the postgres-server pack exports TEST_DATABASE_URL; the ITs must use it instead of needing Docker. */
+    @Test void packTestDatabaseUrlIsUsedWithoutDocker() {
+        var t = PostgresTestSupport.resolve(Map.of("TEST_DATABASE_URL", "postgres://u:p@h:5433/d?sslmode=disable"),
+                () -> { throw new AssertionError("docker must not be probed"); });
+        assertThat(t.mode()).isEqualTo(PostgresTestSupport.Mode.EXTERNAL);
+        assertThat(t.url()).startsWith("jdbc:postgresql://h:5433/d");
+        assertThat(t.username()).isEqualTo("u");
+        assertThat(t.password()).isEqualTo("p");
     }
 }

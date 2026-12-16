@@ -3,7 +3,9 @@
 # get SPRING_DATASOURCE_URL/USERNAME/PASSWORD from the pipeline Postgres.
 # Order: already set -> pg-dev-up (if on PATH) -> derive from the postgres-server pack's
 # TEST_DATABASE_URL / DATABASE_URL_TEST / CLOUDWS_TEST_DATABASE_URL (postgres://user:pass@host:port/db?sslmode=disable).
-# With none of those and no Docker (Testcontainers), fail the step loudly. Never prints credentials.
+# With none of those and no Docker, the ITs start their own embedded Postgres (PostgresTestSupport, SURVEY-17),
+# so this only says so; it fails only when LABELHIVE_IT_EMBEDDED_PG=off leaves no database at all.
+# Never prints credentials.
 _ci_pg_have() { [ -n "${SPRING_DATASOURCE_URL:-}" ]; }
 _ci_pg_mask() { sed -E 's#(://)[^/@ ]*@#\1***@#g; s#((PASSWORD|PASS|SECRET|TOKEN)[A-Z_]*=)[^ ]*#\1***#g'; }
 
@@ -27,8 +29,10 @@ if ! _ci_pg_have; then
   unset _url _pg_url
 fi
 
-if ! _ci_pg_have && ! command -v docker >/dev/null 2>&1; then
-  echo "ci-pg-env: no Postgres: SPRING_DATASOURCE_URL unset, no pg-dev-up, no TEST_DATABASE_URL/DATABASE_URL_TEST/CLOUDWS_TEST_DATABASE_URL, and no Docker for Testcontainers." >&2
+if ! _ci_pg_have && ! command -v docker >/dev/null 2>&1 && [[ ! "${LABELHIVE_IT_EMBEDDED_PG:-}" =~ ^[[:space:]]*([Oo][Ff][Ff]|[Ff][Aa][Ll][Ss][Ee]|0|[Nn][Oo])[[:space:]]*$ ]]; then
+  echo "ci-pg-env: no datasource and no Docker: the integration tests start an embedded Postgres (LABELHIVE_IT_EMBEDDED_PG=off turns that off)." >&2
+elif ! _ci_pg_have && ! command -v docker >/dev/null 2>&1; then
+  echo "ci-pg-env: no Postgres: SPRING_DATASOURCE_URL unset, no pg-dev-up, no TEST_DATABASE_URL/DATABASE_URL_TEST/CLOUDWS_TEST_DATABASE_URL, no Docker for Testcontainers, and LABELHIVE_IT_EMBEDDED_PG is off." >&2
   echo "ci-pg-env: env (masked): $(env | grep -iE 'pg|postgres|datasource|database_url' | _ci_pg_mask | tr '\n' ' ')" >&2
   unset -f _ci_pg_have _ci_pg_mask
   return 1 2>/dev/null || exit 1
