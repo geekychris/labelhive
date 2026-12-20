@@ -55,8 +55,10 @@ public interface UnitRepository extends JpaRepository<Unit, Long> {
     List<Unit> findByJobIdAndStatus(Long jobId, UnitStatus status);
 
     /**
-     * Up to {@code limit} random open gold units the user has not yet judged.
-     * Single query so the result has no duplicates — important for paged feeds.
+     * Up to {@code limit} random open gold units the user has not yet judged
+     * and has no open concern on. A worker who's flagged a unit shouldn't see
+     * it again until an admin resolves the concern — otherwise the same image
+     * loops back as the next task.
      */
     @Query(value = """
             select u.* from unit u
@@ -67,6 +69,12 @@ public interface UnitRepository extends JpaRepository<Unit, Long> {
                   select 1 from judgment j
                    where j.unit_id = u.id and j.user_id = :userId
               )
+              and not exists (
+                  select 1 from unit_concern uc
+                   where uc.unit_id = u.id
+                     and uc.raised_by_user_id = :userId
+                     and uc.status = 'OPEN'
+              )
             order by random()
             limit :limit
             """, nativeQuery = true)
@@ -76,7 +84,8 @@ public interface UnitRepository extends JpaRepository<Unit, Long> {
 
     /**
      * Up to {@code limit} random open non-gold units that still need more
-     * judgments (per the unit's running target) and the user has not yet judged.
+     * judgments (per the unit's running target), the user has not yet judged
+     * or skipped, and has no open concern on.
      */
     @Query(value = """
             select u.* from unit u
@@ -91,6 +100,12 @@ public interface UnitRepository extends JpaRepository<Unit, Long> {
               and not exists (
                   select 1 from unit_skip sk
                    where sk.unit_id = u.id and sk.user_id = :userId
+              )
+              and not exists (
+                  select 1 from unit_concern uc
+                   where uc.unit_id = u.id
+                     and uc.raised_by_user_id = :userId
+                     and uc.status = 'OPEN'
               )
             order by random()
             limit :limit
